@@ -6,8 +6,9 @@ class Song {
     required this.artist,
     required this.albumId,
     required this.durationMs,
-    required this.mime,
+    this.format = '',
     required this.uri,
+    this.album = '',
     this.modified = 0,
   });
 
@@ -16,7 +17,9 @@ class Song {
   final String artist;
   final int albumId;
   final int durationMs;
-  final String mime;
+  final String album;
+  /// "FLAC", "MP3"… Vazio enquanto a biblioteca não carregou.
+  final String format;
   final String uri;
   final int modified;
 
@@ -28,40 +31,11 @@ class Song {
       artist: artist.isEmpty || artist == '<unknown>' ? 'Artista desconhecido' : artist,
       albumId: (m['albumId'] as num?)?.toInt() ?? 0,
       durationMs: (m['durationMs'] as num?)?.toInt() ?? 0,
-      mime: (m['mime'] as String?) ?? '',
+      album: (m['album'] as String?) ?? '',
+      format: (m['format'] as String?) ?? '',
       uri: m['uri'] as String,
       modified: (m['modified'] as num?)?.toInt() ?? 0,
     );
-  }
-
-  String get format => formatOf(mime);
-}
-
-String formatOf(String mime) {
-  final sub = mime.toLowerCase().split('/').last;
-  switch (sub) {
-    case 'mpeg':
-    case 'mp3':
-      return 'MP3';
-    case 'flac':
-    case 'x-flac':
-      return 'FLAC';
-    case 'mp4':
-    case 'm4a':
-    case 'x-m4a':
-      return 'M4A';
-    case 'aac':
-    case 'aac-adts':
-      return 'AAC';
-    case 'ogg':
-      return 'OGG';
-    case 'opus':
-      return 'OPUS';
-    case 'wav':
-    case 'x-wav':
-      return 'WAV';
-    default:
-      return sub.replaceFirst('x-', '').toUpperCase();
   }
 }
 
@@ -75,7 +49,7 @@ String clock(Duration d) {
 
 /// "16 bits, 44,1 kHz" ou "320 kbps", conforme o que o Android souber dizer.
 String fileNumbers({int? rate, int? bits, int? bitrate, required String format}) {
-  final lossless = format == 'FLAC' || format == 'WAV';
+  final lossless = const {'FLAC', 'WAV', 'APE'}.contains(format);
   final parts = <String>[];
   if (lossless && bits != null && bits > 0) parts.add('$bits bits');
   if (lossless && rate != null && rate > 0) {

@@ -4,10 +4,7 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -16,16 +13,29 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.provider.MediaStore
-import android.util.Size
-import com.ryanheise.audioservice.AudioServiceActivity
+import com.interbus.ondaplayer.data.LibraryRepository
+import com.interbus.ondaplayer.data.LibraryState
+import com.interbus.ondaplayer.data.OndaSettings
+import com.interbus.ondaplayer.data.UserStore
+import com.interbus.ondaplayer.data.sortKey
+import com.interbus.ondaplayer.playback.OutputRoute
+import com.interbus.ondaplayer.playback.Playback
+import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A ponte entre o Flutter e o Android: músicas, capas, detalhes do arquivo e saída de som. */
-class MainActivity : AudioServiceActivity() {
+class MainActivity : FlutterActivity() {
     // Prioridade baixa: carregar capa nunca passa na frente do som.
     private val worker = Executors.newFixedThreadPool(2) { job ->
         Thread({
@@ -35,10 +45,15 @@ class MainActivity : AudioServiceActivity() {
     }
     private val prefs by lazy { getSharedPreferences("lume_mini", MODE_PRIVATE) }
     private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var bridge: PlayerBridge? = null
     private var pending: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         BlackBox.install(applicationContext)
+        OndaSettings.init(this)
+        UserStore.init(this)
+        OutputRoute.init(this)
         super.onCreate(savedInstanceState)
         // Pede a taxa mais alta da tela, na mesma resolução.
         val mode = window.decorView.display?.mode ?: @Suppress("DEPRECATION") windowManager.defaultDisplay.mode
@@ -51,21 +66,20 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        bridge = PlayerBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lume/library").setMethodCallHandler { call, result ->
             when (call.method) {
                 "permission" -> askPermission(result)
-                "songs" -> background(result) { songs() }
+                "songs" -> songs(result)
                 "art" -> {
                     val id = call.argument<Number>("id")!!.toLong()
-                    val albumId = call.argument<Number>("albumId")!!.toLong()
                     val px = call.argument<Int>("px")!!
                     val modified = call.argument<Number>("modified")?.toLong() ?: 0L
-                    background(result) { artBytes(id, albumId, px, modified) }
+                    background(result) { artBytes(id, px, modified) }
                 }
                 "color" -> {
                     val id = call.argument<Number>("id")!!.toLong()
-                    val albumId = call.argument<Number>("albumId")!!.toLong()
-                    background(result) { art(id, albumId, 64)?.let(::tint) }
+                    background(result) { ArtSource.decode(this, id, 64)?.let(::tint) }
                 }
                 "details" -> {
                     val id = call.argument<Number>("id")!!.toLong()
@@ -122,57 +136,44 @@ class MainActivity : AudioServiceActivity() {
 
     private fun songUri(id: Long): Uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
 
-    private fun songs(): List<Map<String, Any?>> {
-        val columns = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.ALBUM_ID,
-            MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.MIME_TYPE,
-            MediaStore.Audio.Media.DATE_MODIFIED,
-        )
-        val out = ArrayList<Map<String, Any?>>()
-        contentResolver.query(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            columns,
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
-            null,
-            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC",
-        )?.use { c ->
-            while (c.moveToNext()) {
-                val id = c.getLong(0)
-                out.add(
-                    mapOf(
-                        "id" to id,
-                        "title" to c.getString(1),
-                        "artist" to c.getString(2),
-                        "albumId" to c.getLong(3),
-                        "durationMs" to c.getLong(4),
-                        "mime" to c.getString(5),
-                        "modified" to c.getLong(6),
-                        "uri" to songUri(id).toString(),
-                    ),
-                )
-            }
+    /** A biblioteca do Lume: inclui WMA e APE, que o Android nem sempre reconhece. */
+    private fun songs(result: MethodChannel.Result) {
+        val before = LibraryRepository.state.value
+        LibraryRepository.start(this, true)
+        scope.launch {
+            val ready = LibraryRepository.state.first { it is LibraryState.Ready && it !== before } as LibraryState.Ready
+            result.success(
+                withContext(Dispatchers.Default) {
+                    ready.library.tracks.sortedBy { it.title.sortKey() }.map {
+                        mapOf(
+                            "id" to it.id, "title" to it.title, "artist" to it.artist, "album" to it.album, "albumId" to it.albumId,
+                            "durationMs" to it.durationMs, "format" to it.format, // Trocar a capa muda o tamanho do arquivo: serve para saber que a miniatura guardada ficou velha.
+                            "modified" to (it.dateAdded xor it.sizeBytes), "uri" to it.uri.toString(),
+                        )
+                    }
+                },
+            )
         }
-        return out
     }
 
-    private fun art(id: Long, albumId: Long, px: Int): Bitmap? {
-        if (Build.VERSION.SDK_INT >= 29) {
-            return runCatching { contentResolver.loadThumbnail(songUri(id), Size(px, px), null) }.getOrNull()
-        }
-        val uri = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId)
-        return runCatching { contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
+    override fun onStop() {
+        super.onStop()
+        OndaSettings.flushLabs()
+    }
+
+    override fun onDestroy() {
+        bridge?.close()
+        scope.cancel()
+        if (!isChangingConfigurations) Playback.release()
+        super.onDestroy()
     }
 
     /** Miniaturas ficam guardadas em disco; arquivo vazio quer dizer "não tem capa". */
-    private fun artBytes(id: Long, albumId: Long, px: Int, modified: Long): ByteArray? {
-        if (px > 200) return art(id, albumId, px)?.let(::jpeg)
-        val file = File(File(cacheDir, "capas").apply { mkdirs() }, "${id}_${modified}_$px.jpg")
+    private fun artBytes(id: Long, px: Int, modified: Long): ByteArray? {
+        if (px > 200) return ArtSource.decode(this, id, px)?.let(::jpeg)
+        val file = File(File(cacheDir, "capas").apply { mkdirs() }, "m_${id}_${modified}_$px.jpg")
         if (file.exists()) return file.readBytes().takeIf { it.isNotEmpty() }
-        val bytes = art(id, albumId, px)?.let(::jpeg)
+        val bytes = ArtSource.decode(this, id, px)?.let(::jpeg)
         runCatching {
             val part = File(file.path + ".${Process.myTid()}")
             part.writeBytes(bytes ?: ByteArray(0))
@@ -214,16 +215,6 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
-    private fun output(): Map<String, String> {
-        val manager = getSystemService(AUDIO_SERVICE) as AudioManager
-        val devices = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }?.let {
-            return mapOf("kind" to "bluetooth", "name" to it.productName.toString())
-        }
-        val wired = devices.any {
-            it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-        }
-        return if (wired) mapOf("kind" to "wired", "name" to "Fone com fio") else mapOf("kind" to "speaker", "name" to "Alto-falante")
-    }
+    private fun output(): Map<String, String> =
+        OutputRoute.route.value.let { mapOf("kind" to it.kind.name.lowercase(), "name" to it.name) }
 }

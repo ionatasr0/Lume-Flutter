@@ -22,12 +22,16 @@ jobs:
           cache: true
       - name: Criar a pasta Android e colocar os nossos arquivos
         run: |
-          flutter create --platforms=android --org com.jonatas --project-name lume_mini .
-          cp android_overlay/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-          cp android_overlay/kotlin/*.kt android/app/src/main/kotlin/com/jonatas/lume_mini/
-          cp -r android_overlay/res/. android/app/src/main/res/
+          tool/preparar_android.sh
           mkdir -p ~/.android
           cp signing/teste.keystore ~/.android/debug.keystore
+      - name: Testar o motor (C++)
+        run: |
+          cd android_overlay/cpp/lume
+          g++ -std=c++17 -O2 -pthread test/PullTest.cpp engine/*.cpp dsp/*.cpp decoders/*.cpp decoders/opus/*.cpp -o /tmp/pull-test
+          /tmp/pull-test
+      - name: Instalar o NDK do motor
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;27.0.12077973' 'cmake;3.22.1' > /dev/null
       - run: flutter pub get
       - name: Analisar
         run: |
@@ -42,6 +46,7 @@ jobs:
         run: |
           set -o pipefail
           flutter build apk --release --target-platform android-arm64 2>&1 | tee build.txt || { grep -E '^e:|error:|Error|wrong|FAILURE' -A2 build.txt | head -30 | sed 's/^/::error::/'; exit 1; }
+          tool/conferir_apk.sh build/app/outputs/flutter-apk/app-release.apk
           cp build/app/outputs/flutter-apk/app-release.apk "LumeMini-${GITHUB_SHA::7}.apk"
           ls -l LumeMini-*.apk | awk '{print "::notice::APK " $5 " bytes"}'
       - uses: actions/upload-artifact@v4

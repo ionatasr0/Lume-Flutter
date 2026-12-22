@@ -1,294 +1,190 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:math';
 
-import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
-import 'package:just_audio/just_audio.dart';
+import 'package:flutter/services.dart';
 
 import 'diary.dart';
-import 'library.dart';
 import 'song.dart';
-import 'window.dart';
 
 /// Um lugar na fila. A chave diferencia a mesma música colocada duas vezes.
 class QueueEntry {
-  QueueEntry(this.song) : key = _next++;
-  static int _next = 0;
+  const QueueEntry(this.song, this.key);
   final Song song;
   final int key;
 }
 
-/// O motor: just_audio toca, audio_service cuida da notificação e do segundo plano.
-/// [items] é a fila inteira; o just_audio recebe só a faixa atual e as próximas ([_loaded]).
-class LumePlayer extends BaseAudioHandler with SeekHandler, ChangeNotifier {
-  LumePlayer() {
-    audio.playbackEventStream.listen(_broadcast, onError: (Object e, StackTrace s) => _failed(e));
-    audio.errorStream.listen(_failed);
-    audio.currentIndexStream.listen(_onIndex);
-    audio.playingStream.listen((playing) {
-      Diary.note(playing ? 'Tocando' : 'Pausado');
-      // Pausado por muito tempo: solta o serviço, pra não gastar bateria à toa.
-      _idle?.cancel();
-      if (!playing) _idle = Timer(const Duration(minutes: 10), stop);
-      notifyListeners();
-    });
-    audio.processingStateStream.listen((s) {
-      if (s == ProcessingState.buffering && audio.playing) Diary.note('Motor ficou sem áudio pronto (buffer)');
-      if (s == ProcessingState.completed) _onEnd();
-    });
-  }
+/// Na ordem dos números que o motor usa.
+enum Loop { off, one, all }
 
-  static const _ahead = 5;
+/// O espelho do player. Quem toca, guarda a fila e cuida da notificação é o motor Lume, no lado
+/// Android; aqui ficam os comandos e o último estado que ele contou.
+class LumePlayer extends ChangeNotifier {
+  static const _commands = MethodChannel('lume/player');
+  static const _states = EventChannel('lume/player/state');
 
-  final AudioPlayer audio = AudioPlayer(maxSkipsOnError: 3);
-  final List<QueueEntry> items = [];
-  final List<QueueEntry> _loaded = [];
-  List<Song> _source = const [];
+  final Map<int, Song> _songs = {};
+  Int64List _ids = Int64List(0);
+  Int32List _keys = Int32List(0);
+  List<int> _order = const [];
+  List<QueueEntry>? _upcoming;
+
   int index = 0;
+  bool playing = false;
   bool shuffled = false;
-  LoopMode loop = LoopMode.off;
+  Loop loop = Loop.off;
+  String origin = '';
   String? error;
-  int? _published;
-  Timer? _idle;
-  Future<void> _work = Future.value();
-  bool _loading = false;
+  Duration duration = Duration.zero;
 
-  QueueEntry? get current => index >= 0 && index < items.length ? items[index] : null;
-  List<QueueEntry> get upcoming => index + 1 < items.length ? items.sublist(index + 1) : const [];
+  double _speed = 1;
+  int _baseMs = 0;
+  final Stopwatch _since = Stopwatch()..start();
+  Timer? _pulse;
+  int _underruns = 0;
+  StreamSubscription<Object?>? _subscription;
 
-  AudioSource _sourceOf(QueueEntry e) => AudioSource.uri(Uri.parse(e.song.uri));
+  void connect() {
+    _subscription ??= _states.receiveBroadcastStream().listen(
+      (state) => apply(state as Map<Object?, Object?>),
+      onError: (Object e) => Diary.note('ERRO na ligação com o motor: $e'),
+    );
+  }
 
-  void _failed(Object e) {
-    Diary.note('ERRO no motor (${current?.song.format}): $e');
-    error = 'Não consegui tocar esse arquivo.';
+  @override
+  void dispose() {
+    _pulse?.cancel();
+    _subscription?.cancel();
+    super.dispose();
+  }
+
+  QueueEntry? _entry(int i) {
+    if (i < 0 || i >= _ids.length) return null;
+    final song = _songs[_ids[i]];
+    return song == null ? null : QueueEntry(song, _keys[i]);
+  }
+
+  QueueEntry? get current => _entry(index);
+
+  /// O que toca depois da atual, na ordem certa (também no aleatório).
+  List<QueueEntry> get upcoming => _upcoming ??= [for (final i in _order) ?_entry(i)];
+
+  /// Calculada aqui entre um aviso e outro do motor, para não perguntar a cada quadro.
+  Duration get position {
+    final ms = _baseMs + (playing ? (_since.elapsedMilliseconds * _speed).round() : 0);
+    return Duration(milliseconds: duration > Duration.zero ? ms.clamp(0, duration.inMilliseconds) : ms);
+  }
+
+  void _setPosition(int ms) {
+    _baseMs = ms;
+    _since.reset();
+  }
+
+  /// Os dados completos das músicas, quando a biblioteca carrega.
+  void learn(List<Song> songs) {
+    _remember(songs);
+    _upcoming = null;
     notifyListeners();
   }
 
-  void _onIndex(int? i) {
-    if (i == null || _loading || i >= _loaded.length) return;
-    final at = items.indexOf(_loaded[i]);
-    if (at < 0) return;
-    if (at != index) error = null;
-    index = at;
-    _publish();
-    notifyListeners();
-    _sync();
-  }
-
-  Future<void> _onEnd() async {
-    if (_loading || items.isEmpty) return;
-    if (index + 1 < items.length) {
-      await _load(index + 1);
-    } else {
-      await audio.pause();
-      await _load(0, play: false);
+  @visibleForTesting
+  void apply(Map<Object?, Object?> s) {
+    for (final raw in (s['songs'] as List<Object?>?) ?? const []) {
+      final song = Song.fromMap(raw as Map<Object?, Object?>);
+      _songs.putIfAbsent(song.id, () => song);
     }
+    _ids = s['ids'] as Int64List? ?? _ids;
+    _keys = s['keys'] as Int32List? ?? _keys;
+    _order = s['upcoming'] as Int32List;
+    _upcoming = null;
+    final before = playing;
+    index = s['index'] as int;
+    playing = s['playing'] as bool;
+    shuffled = s['shuffle'] as bool;
+    loop = Loop.values[s['repeat'] as int];
+    origin = s['origin'] as String;
+    duration = Duration(milliseconds: s['durationMs'] as int);
+    _speed = s['speed'] as double;
+    _setPosition(s['positionMs'] as int);
+    if (before != playing) Diary.note(playing ? 'Tocando' : 'Pausado');
+    final failure = s['error'] as String?;
+    if (failure != null && failure != error) Diary.note('ERRO no motor (${current?.song.format}): $failure');
+    error = failure;
+    _schedulePulse(const Duration(milliseconds: 600));
+    notifyListeners();
   }
 
-  /// As mexidas no motor vão uma de cada vez, na ordem em que foram pedidas.
-  Future<void> _queueWork(Future<void> Function() job) => _work = _work.then((_) async {
-        try {
-          await job();
-        } on PlayerInterruptedException {
-          // Outra música foi pedida no meio do caminho; normal.
-        } on PlayerException catch (e) {
-          _failed(e);
-        }
-      });
-
-  Future<void> _load(int at, {bool play = true}) {
-    index = at;
-    error = null;
-    _publish();
-    notifyListeners();
-    return _queueWork(() async {
-      // Se já pediram outra depois desta, pula direto pra última.
-      if (at != index || at >= items.length) return;
-      _loading = true;
+  /// Acerta o relógio com o que já saiu no alto-falante e vigia falhas de som.
+  void _schedulePulse(Duration wait) {
+    _pulse?.cancel();
+    if (!playing) return;
+    _pulse = Timer(wait, () async {
       try {
-        _loaded
-          ..clear()
-          ..add(items[at])
-          ..addAll(nextUp(items, at, ahead: _ahead, wrap: loop == LoopMode.all));
-        await audio.setAudioSources(_loaded.map(_sourceOf).toList(), initialIndex: 0, initialPosition: Duration.zero);
-      } finally {
-        _loading = false;
+        final p = await _commands.invokeMapMethod<String, Object?>('pulse');
+        if (p == null || !playing) return;
+        _setPosition(p['positionMs'] as int);
+        final underruns = p['underruns'] as int;
+        if (underruns > _underruns) Diary.note('Falha de som: a saída ficou vazia (${underruns - _underruns}x)');
+        _underruns = underruns;
+      } on PlatformException catch (e) {
+        Diary.note('ERRO ao ler a posição: ${e.message}');
       }
-      if (play) unawaited(audio.play());
+      _schedulePulse(const Duration(seconds: 5));
     });
   }
 
-  /// Deixa o motor com as próximas faixas certas, trocando só o que mudou.
-  Future<void> _sync() => _queueWork(() async {
-        final at = audio.currentIndex;
-        if (at == null || at >= _loaded.length || items.isEmpty) return;
-        final want = nextUp(items, items.indexOf(_loaded[at]), ahead: _ahead, wrap: loop == LoopMode.all);
-        final have = _loaded.sublist(at + 1);
-        final same = samePrefix(have, want);
-        final cut = at + 1 + same;
-        if (cut < _loaded.length) {
-          final end = _loaded.length;
-          _loaded.removeRange(cut, end);
-          await audio.removeAudioSourceRange(cut, end);
-        }
-        if (same < want.length) {
-          final add = want.sublist(same);
-          _loaded.addAll(add);
-          await audio.addAudioSources(add.map(_sourceOf).toList());
-        }
-      });
-
-  Future<void> playSongs(List<Song> songs, {int start = 0, bool shuffle = false}) async {
-    if (songs.isEmpty) return;
-    _source = songs;
-    shuffled = shuffle;
-    final list = songs.map(QueueEntry.new).toList();
-    if (shuffle) list.shuffle(Random());
-    items
-      ..clear()
-      ..addAll(list);
-    _published = null;
-    await _load(shuffle ? 0 : start);
-  }
-
-  Future<void> _edited() {
-    notifyListeners();
-    return _sync();
-  }
-
-  Future<void> playNext(Song song) async {
-    if (items.isEmpty) return playSongs([song]);
-    items.insert(index + 1, QueueEntry(song));
-    await _edited();
-  }
-
-  Future<void> addToQueue(Song song) async {
-    if (items.isEmpty) return playSongs([song]);
-    items.add(QueueEntry(song));
-    await _edited();
-  }
-
-  Future<void> jumpTo(int i) => _load(i);
-
-  Future<void> removeAt(int i) async {
-    if (i <= index || i >= items.length) return;
-    items.removeAt(i);
-    await _edited();
-  }
-
-  Future<void> move(int from, int to) async {
-    if (from == to) return;
-    items.insert(to, items.removeAt(from));
-    await _edited();
-  }
-
-  Future<void> clearUpcoming() async {
-    if (index + 1 >= items.length) return;
-    items.removeRange(index + 1, items.length);
-    await _edited();
-  }
-
-  /// Embaralha (ou desembaralha) só o que ainda vai tocar.
-  Future<void> toggleShuffle() async {
-    shuffled = !shuffled;
-    final tail = List<QueueEntry>.of(upcoming);
-    if (shuffled) {
-      tail.shuffle(Random());
-    } else {
-      final order = {for (var i = 0; i < _source.length; i++) _source[i].id: i};
-      tail.sort((a, b) => (order[a.song.id] ?? _source.length).compareTo(order[b.song.id] ?? _source.length));
-    }
-    items.replaceRange(index + 1, items.length, tail);
-    await _edited();
-  }
-
-  Future<void> cycleRepeat() async {
-    loop = switch (loop) { LoopMode.off => LoopMode.all, LoopMode.all => LoopMode.one, LoopMode.one => LoopMode.off };
-    notifyListeners();
-    // "Repetir fila" é a gente que faz, já que o motor só conhece as próximas.
-    await audio.setLoopMode(loop == LoopMode.one ? LoopMode.one : LoopMode.off);
-    await _sync();
-  }
-
-  Future<void> toggle() => audio.playing ? pause() : play();
-
-  @override
-  Future<void> play() => audio.play();
-
-  @override
-  Future<void> pause() => audio.pause();
-
-  @override
-  Future<void> seek(Duration position) => audio.seek(position);
-
-  @override
-  Future<void> skipToNext() async {
-    if (index + 1 < items.length) {
-      await _load(index + 1);
-    } else if (loop == LoopMode.all && items.isNotEmpty) {
-      await _load(0);
-    }
-  }
-
-  @override
-  Future<void> skipToPrevious() async {
-    if (audio.position > const Duration(seconds: 3) || index == 0) {
-      await audio.seek(Duration.zero);
-    } else {
-      await _load(index - 1);
-    }
-  }
-
-  @override
-  Future<void> stop() async {
-    _idle?.cancel();
-    Diary.note('Serviço parado');
-    await audio.stop();
-    await super.stop();
-  }
-
-  Future<void> _publish() async {
-    final e = current;
-    if (e == null || _published == e.key) return;
-    _published = e.key;
-    final song = e.song;
-    final item = MediaItem(
-      id: song.uri,
-      title: song.title,
-      artist: song.artist,
-      duration: Duration(milliseconds: song.durationMs),
-    );
-    mediaItem.add(item);
-    // A capa da notificação vai por um arquivo temporário.
+  Future<void> _send(String method, [Map<String, Object?>? args]) async {
     try {
-      final bytes = await Library.large(song);
-      if (bytes == null || _published != e.key) return;
-      final file = File('${Directory.systemTemp.path}/capa_${song.id}.jpg');
-      await file.writeAsBytes(bytes);
-      if (_published == e.key) mediaItem.add(item.copyWith(artUri: file.uri));
-    } on FileSystemException {
-      // Sem capa na notificação; a música continua normal.
+      await _commands.invokeMethod<void>(method, args);
+    } on PlatformException catch (e) {
+      Diary.note('ERRO no comando $method: ${e.message}');
     }
   }
 
-  void _broadcast(PlaybackEvent event) {
-    playbackState.add(playbackState.value.copyWith(
-      controls: [MediaControl.skipToPrevious, audio.playing ? MediaControl.pause : MediaControl.play, MediaControl.skipToNext],
-      systemActions: const {MediaAction.seek},
-      androidCompactActionIndices: const [0, 1, 2],
-      processingState: switch (audio.processingState) {
-        ProcessingState.idle => AudioProcessingState.idle,
-        ProcessingState.loading => AudioProcessingState.loading,
-        ProcessingState.buffering => AudioProcessingState.buffering,
-        ProcessingState.ready => AudioProcessingState.ready,
-        ProcessingState.completed => AudioProcessingState.completed,
-      },
-      playing: audio.playing,
-      updatePosition: audio.position,
-      bufferedPosition: audio.bufferedPosition,
-      speed: audio.speed,
-      queueIndex: event.currentIndex,
-    ));
+  Future<void> playSongs(List<Song> songs, {int start = 0, bool shuffle = false, String? from}) {
+    _remember(songs);
+    return _send('play', {'ids': Int64List.fromList([for (final s in songs) s.id]), 'start': start, 'shuffle': shuffle, 'from': from});
+  }
+
+  void _remember(List<Song> songs) {
+    for (final s in songs) {
+      _songs[s.id] = s;
+    }
+  }
+
+  Future<void> playNext(Song song) => _send('playNext', {'id': song.id});
+  Future<void> addToQueue(Song song) => _send('addToQueue', {'id': song.id});
+  Future<void> jumpTo(QueueEntry e) => _send('jumpTo', {'key': e.key});
+  Future<void> remove(QueueEntry e) => _send('remove', {'key': e.key});
+  Future<void> clearUpcoming() => _send('clearUpcoming');
+  Future<void> toggleShuffle() => _send('shuffle');
+  Future<void> cycleRepeat() => _send('repeat');
+  Future<void> toggle() => _send('toggle');
+  Future<void> skipToNext() => _send('next');
+  Future<void> skipToPrevious() => _send('previous');
+
+  /// [from] e [to] são posições em [upcoming]. A lista muda na hora e o motor confirma depois.
+  Future<void> move(int from, int to) async {
+    final list = [...upcoming];
+    if (from == to || from >= list.length || to >= list.length) return;
+    final moved = list[from];
+    final target = list[to];
+    list.insert(to, list.removeAt(from));
+    _upcoming = list;
+    notifyListeners();
+    await _send('move', {'key': moved.key, 'target': target.key});
+  }
+
+  Future<void> seek(Duration to) {
+    _setPosition(to.inMilliseconds);
+    return _send('seek', {'ms': to.inMilliseconds});
+  }
+
+  /// O que o motor está fazendo agora, para o Diagnóstico.
+  Future<Map<String, Object?>> engine() async {
+    try {
+      return await _commands.invokeMapMethod<String, Object?>('engine') ?? const {};
+    } on PlatformException {
+      return const {};
+    }
   }
 }

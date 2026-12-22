@@ -39,6 +39,7 @@ class _TracksScreenState extends State<TracksScreen> {
         return;
       }
       final songs = await Library.songs();
+      widget.player.learn(songs);
       if (mounted) setState(() => _songs = songs);
     } catch (e) {
       if (mounted) setState(() => _problem = 'Não consegui ler as músicas: $e');
@@ -77,13 +78,13 @@ class _TracksScreenState extends State<TracksScreen> {
         child: Row(
           children: [
             FilledButton.icon(
-              onPressed: () => widget.player.playSongs(songs),
+              onPressed: () => widget.player.playSongs(songs, from: 'Faixas'),
               icon: const Icon(Icons.play_arrow_rounded, size: 20),
               label: Text('Tocar', style: inter(14, weight: 700, color: Lume.accentInk)),
               style: FilledButton.styleFrom(minimumSize: const Size(0, 44), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
             ),
             const SizedBox(width: 8),
-            Btn(Icons.shuffle_rounded, 'Aleatório', () => widget.player.playSongs(songs, shuffle: true), bg: Lume.solid, iconSize: 20),
+            Btn(Icons.shuffle_rounded, 'Aleatório', () => widget.player.playSongs(songs, from: 'Faixas', shuffle: true), bg: Lume.solid, iconSize: 20),
             const Spacer(),
             Text(songs.length == 1 ? '1 faixa' : '${songs.length} faixas', style: inter(13, weight: 500, color: Lume.muted)),
           ],
@@ -128,7 +129,7 @@ class _TracksScreenState extends State<TracksScreen> {
       itemBuilder: (context, i) {
         final song = songs[i];
         return InkWell(
-          onTap: () => widget.player.playSongs(songs, start: i),
+          onTap: () => widget.player.playSongs(songs, from: 'Faixas', start: i),
           onLongPress: () => trackMenu(context, widget.player, song),
           child: Padding(
             padding: const EdgeInsets.only(left: 16, right: 6),
@@ -178,11 +179,11 @@ class MiniPlayer extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              StreamBuilder<Duration>(
-                stream: player.audio.positionStream,
-                builder: (context, snap) {
-                  final at = (snap.data ?? Duration.zero).inMilliseconds;
-                  final value = song.durationMs > 0 ? (at / song.durationMs).clamp(0.0, 1.0) : 0.0;
+              PositionBuilder(
+                player: player,
+                builder: (context, now) {
+                  final total = player.duration.inMilliseconds;
+                  final value = total > 0 ? (now.inMilliseconds / total).clamp(0.0, 1.0) : 0.0;
                   return LinearProgressIndicator(value: value, minHeight: 2, backgroundColor: Lume.line);
                 },
               ),
@@ -193,7 +194,7 @@ class MiniPlayer extends StatelessWidget {
                     Cover(song, size: 44),
                     const SizedBox(width: 12),
                     Expanded(child: TwoLines(song.title, song.artist)),
-                    Btn(player.audio.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, player.audio.playing ? 'Pausar' : 'Tocar', player.toggle, iconSize: 28),
+                    Btn(player.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, player.playing ? 'Pausar' : 'Tocar', player.toggle, iconSize: 28),
                     Btn(Icons.skip_next_rounded, 'Próxima', player.skipToNext, iconSize: 28),
                   ],
                 ),

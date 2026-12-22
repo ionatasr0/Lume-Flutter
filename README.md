@@ -1,9 +1,12 @@
 # Lume Mini
 
-Teste do player Lume em Flutter: tela de Faixas, player expandido e fila.
+Operação Beija-Flor 🐦: a interface do Lume refeita em Flutter, para testar fluidez e animações. O som é o do próprio Lume.
 
-- Som: `just_audio` + `audio_service`
-- Músicas e capas: uma ponte em Kotlin (`android_overlay/kotlin/MainActivity.kt`)
-- A pasta `android/` é criada na hora pelo GitHub Actions; o que é nosso fica em `android_overlay/`
+- **Tela e estado:** Dart, em `lib/`
+- **Motor, fila, notificação e foco de áudio:** C++ e Kotlin copiados do Lume (veja [docs/MOTOR.md](docs/MOTOR.md))
+- **Ligação entre os dois:** `lib/player.dart` ↔ `PlayerBridge.kt`
+- A pasta `android/` é criada na hora por `tool/preparar_android.sh`; o que é nosso fica em `android_overlay/`
 
 O APK sai em **Actions → Compilar APK → LumeMini-APK**. A chave em `signing/` é só de teste.
+Para compilar em casa: `tool/preparar_android.sh && flutter build apk --release --target-platform android-arm64`
+(precisa do NDK 27.0.12077973 e do CMake 3.22.1).

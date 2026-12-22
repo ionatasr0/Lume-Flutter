@@ -95,6 +95,43 @@ class _CoverState extends State<Cover> {
   }
 }
 
+/// Refaz só o que está dentro dele enquanto a música anda, umas 5 vezes por segundo.
+class PositionBuilder extends StatefulWidget {
+  const PositionBuilder({super.key, required this.player, required this.builder});
+
+  final LumePlayer player;
+  final Widget Function(BuildContext context, Duration position) builder;
+
+  @override
+  State<PositionBuilder> createState() => _PositionBuilderState();
+}
+
+class _PositionBuilderState extends State<PositionBuilder> {
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.player.addListener(_refresh);
+    _timer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (widget.player.playing && (state == null || state == AppLifecycleState.resumed)) _refresh();
+    });
+  }
+
+  void _refresh() => setState(() {});
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    widget.player.removeListener(_refresh);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, widget.player.position);
+}
+
 /// Botão de ícone padrão: quadrado de cantos redondos, 44 de lado.
 class Btn extends StatelessWidget {
   const Btn(this.icon, this.label, this.onTap, {super.key, this.color = Lume.text, this.bg = Colors.transparent, this.size = 44, this.iconSize = 22});

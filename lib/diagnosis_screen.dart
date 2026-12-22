@@ -22,6 +22,7 @@ class DiagnosisScreen extends StatefulWidget {
 
 class _DiagnosisScreenState extends State<DiagnosisScreen> {
   String _report = 'Lendo…';
+  Map<String, Object?> _engine = const {};
 
   @override
   void initState() {
@@ -36,10 +37,20 @@ class _DiagnosisScreenState extends State<DiagnosisScreen> {
     } catch (e) {
       text = 'Não consegui ler o registro do Android: $e';
     }
-    if (mounted) setState(() => _report = text);
+    final engine = await widget.player.engine();
+    if (!mounted) return;
+    setState(() {
+      _report = text;
+      _engine = engine;
+    });
   }
 
+  String _engineText(Map<String, Object?> e) => e['active'] == true
+      ? '${e['codec']} ${e['bits']} bits, ${e['rate']} Hz, saída ${e['output']}${e['float'] == true ? ' em 32 bits' : ''}, ${e['underruns']} falhas de som'
+      : 'parado, saída ${e['output'] ?? '?'}';
+
   String get _all => [
+        'MOTOR LUME\n${_engineText(_engine)}',
         _report.trim(),
         'ROLAGEM\n${Smooth.summary}, modo ${Lab.looseScroll.value ? 'solto' : 'Android'}',
         'AGORA\n${Diary.lines.join('\n')}',
@@ -47,10 +58,10 @@ class _DiagnosisScreenState extends State<DiagnosisScreen> {
       ].join('\n\n');
 
   Future<void> _markGlitch() async {
-    final song = widget.player.current?.song;
-    final output = await Library.output().catchError((Object _) => <String, String>{});
-    Diary.note('PICOTOU: ${song?.format ?? 'nada tocando'}, saída ${output['kind'] ?? '?'}, '
-        'motor ${widget.player.audio.processingState.name}, posição ${widget.player.audio.position.inSeconds} s');
+    final player = widget.player;
+    final e = await player.engine();
+    Diary.note('PICOTOU: ${player.current?.song.format ?? 'nada tocando'}, ${_engineText(e)}, posição ${player.position.inSeconds} s');
+    _engine = e;
     if (!mounted) return;
     setState(() {});
     _say('Anotado.');

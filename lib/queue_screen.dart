@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:just_audio/just_audio.dart';
 
 import 'player.dart';
 import 'theme.dart';
@@ -24,7 +23,6 @@ class QueueScreen extends StatelessWidget {
   Widget _content(BuildContext context) {
     final now = player.current;
     final upcoming = player.upcoming;
-    final first = player.index + 1;
     final total = Duration(milliseconds: upcoming.fold(0, (sum, e) => sum + e.song.durationMs));
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -60,7 +58,7 @@ class QueueScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Icon(player.audio.playing ? Icons.graphic_eq_rounded : Icons.pause_rounded, color: Lume.accent, size: 20),
+                  Icon(player.playing ? Icons.graphic_eq_rounded : Icons.pause_rounded, color: Lume.accent, size: 20),
                 ],
               ),
             ),
@@ -82,7 +80,7 @@ class QueueScreen extends StatelessWidget {
                 ),
                 _toggle(Icons.shuffle_rounded, 'Aleatório', player.shuffled, player.toggleShuffle),
                 const SizedBox(width: 8),
-                _toggle(player.loop == LoopMode.one ? Icons.repeat_one_rounded : Icons.repeat_rounded, 'Repetir', player.loop != LoopMode.off, player.cycleRepeat),
+                _toggle(player.loop == Loop.one ? Icons.repeat_one_rounded : Icons.repeat_rounded, 'Repetir', player.loop != Loop.off, player.cycleRepeat),
               ],
             ),
           ),
@@ -96,20 +94,20 @@ class QueueScreen extends StatelessWidget {
                     buildDefaultDragHandles: false,
                     itemExtent: 60,
                     itemCount: upcoming.length,
-                    onReorderItem: (from, to) => player.move(first + from, first + to),
+                    onReorderItem: player.move,
                     itemBuilder: (context, i) {
                       final e = upcoming[i];
                       return Material(
                         key: ValueKey(e.key),
                         color: Colors.transparent,
                         child: InkWell(
-                          onTap: () => player.jumpTo(first + i),
+                          onTap: () => player.jumpTo(e),
                           child: Row(
                             children: [
                               Cover(e.song, size: 48),
                               const SizedBox(width: 12),
                               Expanded(child: TwoLines(e.song.title, e.song.artist)),
-                              Btn(Icons.close_rounded, 'Tirar da fila', () => player.removeAt(first + i), color: Lume.muted, size: 40, iconSize: 18),
+                              Btn(Icons.close_rounded, 'Tirar da fila', () => player.remove(e), color: Lume.muted, size: 40, iconSize: 18),
                               ReorderableDragStartListener(
                                 index: i,
                                 child: Semantics(

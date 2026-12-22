@@ -2,12 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lume_mini/song.dart';
 
 void main() {
-  test('formato pelo tipo do arquivo', () {
-    expect(formatOf('audio/flac'), 'FLAC');
-    expect(formatOf('audio/mpeg'), 'MP3');
-    expect(formatOf('audio/mp4'), 'M4A');
-  });
-
   test('tempo', () {
     expect(clock(const Duration(seconds: 7)), '0:07');
     expect(clock(const Duration(seconds: 3725)), '1:02:05');

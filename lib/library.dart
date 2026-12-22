@@ -48,7 +48,7 @@ class Library {
   }
 
   static Future<Uint8List?> _fetch(Song song, int px) => _channel
-      .invokeMethod<Uint8List>('art', {'id': song.id, 'albumId': song.albumId, 'px': px, 'modified': song.modified})
+      .invokeMethod<Uint8List>('art', {'id': song.id, 'px': px, 'modified': song.modified})
       .catchError((Object _) => null);
 
   /// Capa grande (player e notificação): só as três últimas ficam guardadas.
@@ -62,7 +62,7 @@ class Library {
   }
 
   static Future<int?> color(Song song) =>
-      _channel.invokeMethod<int>('color', {'id': song.id, 'albumId': song.albumId}).catchError((Object _) => null);
+      _channel.invokeMethod<int>('color', {'id': song.id}).catchError((Object _) => null);
 
   static Future<Map<String, Object?>> details(Song song) async =>
       await _channel.invokeMapMethod<String, Object?>('details', {'id': song.id}) ?? const {};

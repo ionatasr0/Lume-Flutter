@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:just_audio/just_audio.dart';
 
 import 'library.dart';
 import 'player.dart';
@@ -92,7 +91,7 @@ class _BodyState extends State<_Body> {
                     child: Column(
                       children: [
                         Text('Tocando de', style: inter(12, color: Lume.muted)),
-                        Text('Faixas', style: inter(14, weight: 600)),
+                        Text(player.origin.isEmpty ? 'Fila' : player.origin, maxLines: 1, overflow: TextOverflow.ellipsis, style: inter(14, weight: 600)),
                       ],
                     ),
                   ),
@@ -166,23 +165,23 @@ class _BodyState extends State<_Body> {
           Btn(Icons.skip_previous_rounded, 'Anterior', player.skipToPrevious, size: 56, iconSize: 36),
           Semantics(
             button: true,
-            label: player.audio.playing ? 'Pausar' : 'Tocar',
+            label: player.playing ? 'Pausar' : 'Tocar',
             child: Material(
               color: Lume.text,
               shape: const CircleBorder(),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: player.toggle,
-                child: SizedBox.square(dimension: 76, child: Icon(player.audio.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Lume.bg, size: 40)),
+                child: SizedBox.square(dimension: 76, child: Icon(player.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Lume.bg, size: 40)),
               ),
             ),
           ),
           Btn(Icons.skip_next_rounded, 'Próxima', player.skipToNext, size: 56, iconSize: 36),
           Btn(
-            player.loop == LoopMode.one ? Icons.repeat_one_rounded : Icons.repeat_rounded,
-            player.loop == LoopMode.off ? 'Repetir, desligado' : 'Repetir, ligado',
+            player.loop == Loop.one ? Icons.repeat_one_rounded : Icons.repeat_rounded,
+            player.loop == Loop.off ? 'Repetir, desligado' : 'Repetir, ligado',
             player.cycleRepeat,
-            color: player.loop == LoopMode.off ? Lume.soft : Lume.accent,
+            color: player.loop == Loop.off ? Lume.soft : Lume.accent,
           ),
         ],
       );
@@ -278,12 +277,11 @@ class _SeekBarState extends State<SeekBar> {
   double? _drag;
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<Duration>(
-        stream: widget.player.audio.positionStream,
-        initialData: widget.player.audio.position,
-        builder: (context, snap) {
-          final total = widget.song.durationMs.toDouble().clamp(1.0, double.infinity);
-          final at = (_drag ?? snap.data!.inMilliseconds.toDouble()).clamp(0.0, total);
+  Widget build(BuildContext context) => PositionBuilder(
+        player: widget.player,
+        builder: (context, now) {
+          final total = widget.player.duration.inMilliseconds.toDouble().clamp(1.0, double.infinity);
+          final at = (_drag ?? now.inMilliseconds.toDouble()).clamp(0.0, total);
           final position = Duration(milliseconds: at.round());
           return Column(
             children: [
