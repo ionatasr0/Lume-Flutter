@@ -11,4 +11,7 @@ for nome in 'androidx/media3' 'com/google/android/exoplayer' 'com/ryanheise' 'La
   if grep -aq "$nome" "$pasta"/classes*.dex; then echo "::error::$nome apareceu no APK"; exit 1; fi
 done
 grep -aq 'com/interbus/ondaplayer/engine/LumeNative' "$pasta"/classes*.dex || { echo "::error::a ponte do motor sumiu do APK"; exit 1; }
+grep -aq 'com/interbus/ondaplayer/engine/AAudioNative' "$pasta"/classes*.dex || { echo "::error::a saída AAudio sumiu do APK"; exit 1; }
+unzip -q "$apk" lib/arm64-v8a/libondalume.so -d "$pasta"
+grep -aq 'libaaudio.so' "$pasta"/lib/arm64-v8a/libondalume.so || { echo "::error::o motor não está ligado ao AAudio"; exit 1; }
 echo "APK só com o motor Lume."

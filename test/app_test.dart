@@ -266,7 +266,9 @@ void main() {
     });
     messenger.setMockMethodCallHandler(const MethodChannel('lume/player'), (call) async {
       if (call.method != 'pulse') sent.add(call);
-      return null;
+      return call.method == 'engine'
+          ? <String, Object?>{'active': true, 'codec': 'FLAC', 'bits': 24, 'rate': 48000, 'float': true, 'underruns': 0, 'output': 'Fone', 'api': 'AAudio'}
+          : null;
     });
     LyricsLink.receive(_config);
     messenger.setMockMethodCallHandler(const MethodChannel('lume/lyrics'), (call) async {
@@ -544,6 +546,7 @@ void main() {
     expect((sent.last.arguments as Map)['accent'], 0xFFE8734A.toSigned(32));
     await tester.tap(find.bySemanticsLabel(RegExp('Diagnóstico')));
     await settle(tester);
+    expect(find.textContaining('saída Fone por AAudio em 32 bits', findRichText: true), findsWidgets);
     await shot(tester, '12-diagnostico-claro');
     await tester.binding.handlePopRoute();
     await settle(tester);

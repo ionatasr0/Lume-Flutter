@@ -43,7 +43,7 @@ class _DiagnosisScreenState extends State<DiagnosisScreen> {
   }
 
   String _engineText(Map<String, Object?> e) => e['active'] == true
-      ? '${e['codec']} ${e['bits']} bits, ${e['rate']} Hz, saída ${e['output']}${e['float'] == true ? ' em 32 bits' : ''}, ${e['underruns']} falhas de som'
+      ? '${e['codec']} ${e['bits']} bits, ${e['rate']} Hz, saída ${e['output']}${e['api'] == null ? '' : ' por ${e['api']}'}${e['float'] == true ? ' em 32 bits' : ''}, ${e['underruns']} falhas de som'
       : 'parado, saída ${e['output'] ?? '?'}';
 
   String get _all => [

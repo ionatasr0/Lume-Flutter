@@ -187,7 +187,7 @@ class PlayerBridge(private val context: Context, messenger: BinaryMessenger) :
     private fun engine(): Map<String, Any?> = OndaEngine.status.value.let {
         mapOf(
             "active" to it.active, "codec" to it.codec, "bits" to it.bitsPerSample, "rate" to it.sampleRate,
-            "float" to it.floatOutput, "underruns" to OndaPlayer.underruns, "output" to OutputRoute.route.value.name,
+            "float" to it.floatOutput, "underruns" to OndaPlayer.underruns, "output" to OutputRoute.route.value.name, "api" to OndaPlayer.outputApi,
         )
     }
 }

@@ -99,6 +99,8 @@ object OndaPlayer {
         private set
     /** Vezes em que a saída ficou sem som pronto (picote), desde que ela foi aberta. */
     val underruns: Int get() = if (inited) out.underruns() else 0
+    /** Por onde o som está saindo de verdade; nulo sem saída aberta. */
+    val outputApi: String? get() = if (inited) out.api else null
 
     @Volatile var skipSilence = false
 
@@ -390,6 +392,13 @@ object OndaPlayer {
         if (!inited) return
         out.setSpeed(s)
         changed(timeline = false, disc = true)
+    }
+
+    /** Depois de cada pedido de bit perfect ao Android: reabre a saída, sem perder o ponto da música. */
+    fun setBitPerfect(on: Boolean) {
+        if (!inited) return
+        out.setBitPerfect(on)
+        wake()
     }
 
     // ── Ordem, repetição e próxima faixa ──
@@ -718,6 +727,7 @@ object OndaPlayer {
             }
             if (finished) {
                 // Fim da fila: deixa o resto do buffer tocar; o relógio principal decide o fim.
+                out.drain()
                 LockSupport.parkNanos(30_000_000L)
                 continue
             }
@@ -746,8 +756,8 @@ object OndaPlayer {
                 }
                 if (opened.rate != s.rate || opened.wide != s.wide) {
                     // Outro formato: deixa a faixa que acabou tocar até o fim e abre outra saída.
-                    while (cmd.gen == gen && out.playedFrames() < out.writtenFrames()) {
-                        if (!cmd.play) out.pause() else out.play()
+                    while (cmd.gen == gen && !out.broken && out.playedFrames() < out.writtenFrames()) {
+                        if (!cmd.play) out.pause() else out.drain()
                         LockSupport.parkNanos(10_000_000L)
                     }
                     if (cmd.gen != gen) { opened.close(); continue }

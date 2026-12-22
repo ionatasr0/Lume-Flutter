@@ -32,6 +32,8 @@ jobs:
           /tmp/pull-test
       - name: Instalar o NDK do motor
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;27.0.12077973' 'cmake;3.22.1' > /dev/null
+      - name: Testar a saída de áudio (AAudio de mentira)
+        run: android_overlay/cpp/lume/test/output.sh
       - run: flutter pub get
       - name: Analisar
         run: |

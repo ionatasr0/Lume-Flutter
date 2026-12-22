@@ -2,10 +2,12 @@
 
 Copiado de `ionatasr0/Lume-Player`, branch `main`, commit `d3ccef9`. O original não foi alterado.
 
+A saída de áudio (AAudio) veio depois, da branch `claude/cool-goldberg-0tfygc` do Lume, commit `7d6cf6f`, que ainda não está na `main`: veja [SAIDA-AAUDIO.md](SAIDA-AAUDIO.md).
+
 | Aqui (`android_overlay/`) | No Lume (`app/src/main/`) |
 |---|---|
 | `cpp/lume/` | igual, sem mudanças |
-| `kotlin/com/interbus/ondaplayer/engine/` | igual, menos `PcmOut.kt` |
+| `kotlin/com/interbus/ondaplayer/engine/` | igual à branch do AAudio, mais a contagem de falhas de som |
 | `kotlin/com/interbus/ondaplayer/playback/` | veja abaixo |
 | `kotlin/com/interbus/ondaplayer/data/` | igual, só os arquivos que o motor e a biblioteca usam |
 | `kotlin/com/interbus/ondaplayer/lyrics/` | igual, sem mudanças |
@@ -16,7 +18,7 @@ O pacote `com.interbus.ondaplayer.engine` não pode mudar de nome: o C++ procura
 
 ## O que mudou na cópia
 
-- `engine/PcmOut.kt`: `underruns()`, a contagem de falhas de som do Android, para o Diagnóstico.
+- `engine/PcmOut.kt`, `AAudioSink.kt`, `TrackSink.kt` e `cpp/lume/output/`: `underruns()`, a contagem de falhas de som, e `api`, a saída que abriu, para o Diagnóstico.
 - `playback/OndaPlayer.kt`
   - `lastError`, `underruns` e `waitingFocus`, só para leitura.
   - Pausar durante uma ligação desiste de voltar sozinho e solta o foco de áudio.
