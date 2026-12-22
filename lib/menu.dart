@@ -40,7 +40,7 @@ class _MenuRoute extends PopupRoute<void> {
     final c = palette;
     final padding = MediaQuery.viewPaddingOf(context);
     final right = anchor.center.dx > MediaQuery.sizeOf(context).width / 2;
-    return CustomSingleChildLayout(
+    final menu = CustomSingleChildLayout(
       delegate: _MenuPlace(anchor, padding),
       child: FadeTransition(
         opacity: animation,
@@ -68,6 +68,18 @@ class _MenuRoute extends PopupRoute<void> {
         ),
       ),
     );
+    // Deslizar também fecha, dentro ou fora; o menu que rola só fecha por fora.
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      excludeFromSemantics: true,
+      onVerticalDragStart: (_) => _leave(),
+      onHorizontalDragStart: (_) => _leave(),
+      child: menu,
+    );
+  }
+
+  void _leave() {
+    if (isCurrent) navigator?.pop();
   }
 }
 
@@ -130,7 +142,11 @@ class MenuItem extends StatelessWidget {
                 Drawn(glyph, size: 18, color: danger ? dangerRed : context.c.muted),
                 const SizedBox(width: 12),
                 Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.c.body.copyWith(fontSize: 13.5, color: danger ? dangerRed : null))),
-                if (trailing != null) Text(trailing!, style: context.c.body.copyWith(fontSize: 12.5, color: context.c.accentOnBg)),
+                if (trailing != null)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 104),
+                    child: Text(trailing!, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.c.body.copyWith(fontSize: 12.5, color: context.c.accentOnBg)),
+                  ),
                 if (open != null)
                   Padding(
                     padding: const EdgeInsets.only(left: 6),

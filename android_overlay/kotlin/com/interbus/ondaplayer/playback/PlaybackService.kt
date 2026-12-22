@@ -20,6 +20,7 @@ import android.os.IBinder
 import android.view.KeyEvent
 import androidx.core.graphics.scale
 import com.jonatas.lume_mini.ArtSource
+import com.jonatas.lume_mini.FloatingActivity
 import com.jonatas.lume_mini.MainActivity
 import com.jonatas.lume_mini.R
 import com.interbus.ondaplayer.data.LabsConfig
@@ -68,6 +69,8 @@ class PlaybackService : Service() {
     private var fadeFactor = 1f
 
     private var shownKey: String? = null
+    /** A última que entrou na conta de "mais tocadas": voltar de um arquivo avulso não conta de novo. */
+    private var countedKey: String? = null
     private var cover: Bitmap? = null
     private var coverKey: String? = null
     private var coverJob: Job? = null
@@ -94,7 +97,10 @@ class PlaybackService : Service() {
             if (itemChanged) {
                 shownKey = key
                 updateNormalization()
-                OndaPlayer.current?.id?.let { UserStore.markPlayed(it) }
+                if (!Guest.active && key != countedKey) {
+                    countedKey = key
+                    OndaPlayer.current?.id?.let { UserStore.markPlayed(it) }
+                }
                 if (pendingResumeSave?.isActive != true) saveResume(force = true)
                 loadCover()
             }
@@ -191,6 +197,7 @@ class PlaybackService : Service() {
             }
         }
         shownKey = OndaPlayer.current?.key
+        countedKey = if (Guest.active) Guest.waitingKey else shownKey
         playing.value = OndaPlayer.isPlaying
         updateNormalization()
         loadCover()
@@ -251,7 +258,7 @@ class PlaybackService : Service() {
 
     private fun custom(action: String) {
         when (action) {
-            ACTION_FAVORITE -> OndaPlayer.current?.id?.let { UserStore.toggleFavorite(it) }
+            ACTION_FAVORITE -> OndaPlayer.current?.id?.takeIf { it > 0 }?.let { UserStore.toggleFavorite(it) }
             ACTION_SHUFFLE -> OndaPlayer.setShuffle(!OndaPlayer.shuffle)
         }
         refreshSession()
@@ -313,9 +320,11 @@ class PlaybackService : Service() {
     private fun buildNotification(liked: Boolean = false): Notification {
         val item = OndaPlayer.current
         val isPlaying = OndaPlayer.isPlaying
+        // Tocando um arquivo de outro app, o toque volta para a janelinha.
         val open = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            this, if (Guest.active) 2 else 0,
+            if (Guest.active) Intent(this, FloatingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            else Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return Notification.Builder(this, CHANNEL)
@@ -366,7 +375,7 @@ class PlaybackService : Service() {
         if (coverKey == item.key) return
         coverJob = scope.launch {
             val bitmap = withContext(Dispatchers.IO) {
-                runCatching { ArtSource.decode(this@PlaybackService, item.id, COVER_PX)?.forSession() }.getOrNull()
+                runCatching { (if (item.id > 0) ArtSource.decode(this@PlaybackService, item.id, COVER_PX) else ArtSource.embedded(this@PlaybackService, item.uri, COVER_PX))?.forSession() }.getOrNull()
             }
             if (OndaPlayer.current?.key == item.key) {
                 cover = bitmap
@@ -391,7 +400,8 @@ class PlaybackService : Service() {
 
     private fun saveResume(force: Boolean = false) {
         val items = OndaPlayer.items
-        if (items.isEmpty()) return
+        // O arquivo aberto por outro app não apaga a fila guardada.
+        if (items.isEmpty() || Guest.active) return
         val now = System.currentTimeMillis()
         if (!force && (pendingResumeSave?.isActive == true || now - lastSave < 5000)) return
         lastSave = now

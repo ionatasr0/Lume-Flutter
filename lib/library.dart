@@ -7,6 +7,8 @@ import 'diary.dart';
 import 'shelves.dart';
 import 'song.dart';
 
+typedef Places = ({String? problem, String now, List<String> folders, bool canReturn, bool whatsapp});
+
 /// Fala com o lado Kotlin. As capas ficam guardadas pra não carregar de novo ao rolar.
 class Library {
   static const _channel = MethodChannel('lume/library');
@@ -48,6 +50,30 @@ class Library {
   /// Os ajustes que mexem no som. Com [deep], o arquivo também é aberto (canais e normalização).
   static Future<Map<String, Object?>?> soundPath(Song song, {required bool deep}) =>
       _channel.invokeMapMethod<String, Object?>('soundPath', {'id': song.id, 'deep': deep}).catchError((Object _) => null);
+
+  /// Para onde o Android deixa a música ir; [problem] diz por que não dá.
+  static Future<Places> places(Song song) async {
+    final raw = await _channel.invokeMapMethod<String, Object?>('places', {'id': song.id}).catchError((Object _) => null);
+    final problem = raw == null ? 'Não consegui ler as pastas.' : raw['problem'] as String?;
+    return problem != null
+        ? (problem: problem, now: '', folders: const <String>[], canReturn: false, whatsapp: false)
+        : (problem: null, now: raw!['now']! as String, folders: (raw['folders']! as List<Object?>).cast<String>(), canReturn: raw['canReturn'] == true, whatsapp: raw['whatsapp'] == true);
+  }
+
+  /// Muda o arquivo de pasta ou, com [copy], deixa uma cópia lá e devolve o número dela.
+  /// Lança [PlatformException] com o motivo; o código "desistiu" é o não na pergunta do Android.
+  static Future<int?> moveFile(int id, String to, {bool copy = false}) => _channel.invokeMethod<int>(copy ? 'copyFile' : 'moveFile', {'id': id, 'to': to});
+
+  /// Apaga uma cópia feita agora por [moveFile].
+  static Future<void> undoCopy(int id) => _channel.invokeMethod<void>('undoCopy', {'id': id});
+
+  /// A janelinha pediu para continuar no player do Lume: agora ou antes de o app abrir.
+  static Future<void> onOpenPlayer(void Function() open) async {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'openPlayer') open();
+    });
+    if (await _channel.invokeMethod<bool>('wantsPlayer').catchError((Object _) => false) == true) open();
+  }
 
   static Future<void> share(Song song) => _channel.invokeMethod<void>('share', {'id': song.id}).catchError((Object e) => Diary.note('ERRO ao compartilhar: $e'));
 

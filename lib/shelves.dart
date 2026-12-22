@@ -114,6 +114,9 @@ class Shelves {
   Artist? artist(String name) => _artists[name];
   Folder? folder(String path) => _folders[path];
 
+  /// A pasta onde a música está.
+  Folder? folderOf(Song song) => folders.where((f) => f.songs.any((s) => s.id == song.id)).firstOrNull;
+
   /// As seis pastas com mais músicas, para os filtros de Faixas.
   late final List<Folder> biggest = ([...folders]..sort((a, b) => b.songs.length.compareTo(a.songs.length))).take(6).toList();
 }

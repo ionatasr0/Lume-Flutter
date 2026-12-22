@@ -5,11 +5,13 @@ import 'package:flutter/material.dart';
 
 import 'art.dart';
 import 'diary.dart';
+import 'flight.dart';
 import 'icons.dart';
 import 'labs_panel.dart';
 import 'lyrics_panel.dart';
 import 'menu.dart';
 import 'motion.dart';
+import 'move_sheet.dart';
 import 'player.dart';
 import 'playlist_dialogs.dart';
 import 'shell.dart';
@@ -37,10 +39,11 @@ enum _Pane {
 
 /// O player: a capa logo abaixo da barra de cima, dissolvida num fundo feito dela mesma, desfocado.
 class PlayerScreen extends StatefulWidget {
-  const PlayerScreen({super.key, required this.player, required this.slide, required this.openQueue});
+  const PlayerScreen({super.key, required this.player, required this.slide, required this.spots, required this.openQueue});
 
   final LumePlayer player;
   final Slide slide;
+  final CoverSpots spots;
   final VoidCallback openQueue;
 
   /// Onde a capa começa: colada na barra de cima.
@@ -60,6 +63,13 @@ class PlayerScreen extends StatefulWidget {
 class _PlayerScreenState extends State<PlayerScreen> {
   _Pane _pane = _Pane.player;
   int _way = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.spots.onBig = true;
+  }
+
   Color _veil = Colors.black;
 
   void _show(_Pane pane) {
@@ -69,6 +79,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() {
       _way = pane.index > _pane.index ? 1 : -1;
       _pane = pane;
+      widget.spots.onBig = pane == _Pane.player;
     });
   }
 
@@ -193,17 +204,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
             ],
           ),
         ),
-        Align(alignment: Alignment.topCenter, child: _topBar(context, song)),
+        // Fica por cima da capa, mas também leva o player para baixo.
+        Align(alignment: Alignment.topCenter, child: DragDown(slide: widget.slide, child: _arriving(_topBar(context, song)))),
       ],
     );
   }
+
+  /// Só aparece quando a capa, no caminho dela, já passou por aqui.
+  Widget _arriving(Widget child) => AnimatedBuilder(
+        animation: widget.slide.position,
+        builder: (context, child) => Opacity(opacity: ((widget.slide.position.value - 0.6) / 0.35).clamp(0.0, 1.0), child: child),
+        child: child,
+      );
 
   Widget _coverPane(BuildContext context, Song song) => Column(
         children: [
           SizedBox(height: PlayerScreen.coverTop(context)),
           SizedBox.fromSize(
             size: PlayerScreen.coverSize(context),
-            child: RepaintBoundary(child: ArtFader(song: song, load: Artwork.cover, duration: const Duration(milliseconds: 420))),
+            child: Landing(slide: widget.slide, spots: widget.spots, big: true, child: RepaintBoundary(child: ArtFader(song: song, load: Artwork.cover, duration: const Duration(milliseconds: 420)))),
           ),
           Expanded(
             child: Padding(
@@ -223,7 +242,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         children: [
           Row(
             children: [
-              SizedBox.square(dimension: 48, child: Cover(song, radius: 12)),
+              SizedBox.square(dimension: 48, child: Landing(slide: widget.slide, spots: widget.spots, big: false, child: Cover(song, radius: 12))),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -331,6 +350,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
             MenuItem('Informações da música', Glyphs.info, () {
               Navigator.pop(context);
               showSongInfo(shell, song);
+            }),
+            MenuItem('Mover de pasta', Glyphs.folder, trailing: shell.widget.store.shelves.folderOf(song)?.name, () {
+              Navigator.pop(context);
+              showMove(shell, song);
             }),
             ...placeItems(context, shell, song),
           ],
@@ -553,10 +576,13 @@ class Transport extends StatelessWidget {
 
 /// Um fio até onde a música tocou e uma bolinha que cresce enquanto o dedo arrasta.
 class SeekBar extends StatefulWidget {
-  const SeekBar({super.key, required this.player, required this.song});
+  const SeekBar({super.key, required this.player, required this.song, this.small = false});
 
   final LumePlayer player;
   final Song song;
+
+  /// A da janelinha: mais baixa, com as cores do tema e o tempo total à direita.
+  final bool small;
 
   @override
   State<SeekBar> createState() => _SeekBarState();
@@ -596,7 +622,8 @@ class _SeekBarState extends State<SeekBar> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final numbers = c.numbers.copyWith(color: _warmSoft);
+    final small = widget.small;
+    final numbers = small ? c.numbers : c.numbers.copyWith(color: _warmSoft);
     return LayoutBuilder(
       builder: (context, box) => PositionBuilder(
         player: widget.player,
@@ -633,14 +660,14 @@ class _SeekBarState extends State<SeekBar> with SingleTickerProviderStateMixin {
                   onHorizontalDragEnd: (_) => _commit(),
                   onHorizontalDragCancel: _commit,
                   child: RepaintBoundary(
-                    child: CustomPaint(size: Size(box.maxWidth, 36), painter: _SeekPainter(value, _grow, c.accent, c.text)),
+                    child: CustomPaint(size: Size(box.maxWidth, small ? 28 : 36), painter: _SeekPainter(value, _grow, small ? c.text.withValues(alpha: 0.2) : _on(0.22), small ? c.accentOnBg : c.accent, c.text)),
                   ),
                 ),
               ),
-              const SizedBox(height: 4),
+              SizedBox(height: small ? 0 : 4),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [Text(clock(shown), style: numbers), Text('−${clock(total - shown)}', style: numbers)],
+                children: [Text(clock(shown), style: numbers), Text(small ? clock(total) : '−${clock(total - shown)}', style: numbers)],
               ),
             ],
           );
@@ -651,10 +678,11 @@ class _SeekBarState extends State<SeekBar> with SingleTickerProviderStateMixin {
 }
 
 class _SeekPainter extends CustomPainter {
-  _SeekPainter(this.value, this.grow, this.active, this.thumb) : super(repaint: grow);
+  _SeekPainter(this.value, this.grow, this.track, this.active, this.thumb) : super(repaint: grow);
 
   final double value;
   final Animation<double> grow;
+  final Color track;
   final Color active;
   final Color thumb;
 
@@ -666,7 +694,7 @@ class _SeekPainter extends CustomPainter {
     final y = size.height / 2;
     void line(double w, Color color) =>
         canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(r, y - h / 2, w, h), Radius.circular(h / 2)), Paint()..color = color);
-    line(width, _on(0.22));
+    line(width, track);
     line(width * value, active);
     canvas.drawCircle(Offset(r + width * value, y), r, Paint()..color = thumb);
   }

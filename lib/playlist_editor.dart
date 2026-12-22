@@ -237,6 +237,12 @@ class _PlaylistEditorState extends State<PlaylistEditor> with TickerProviderStat
     _lift(_Held(songs: pick.songs, from: -1, title: pick.songs.length > 1 ? '${pick.title} · ${pick.songs.length}' : pick.title, size: at.size, grab: p - area.globalToLocal(at.topLeft), square: _picks.asGrid), p);
   }
 
+  /// Tem o que levantar embaixo do dedo? Senão, segurar não prende o gesto: a gaveta e a lista andam.
+  bool _onSomething(Offset global) {
+    final p = (_areaKey.currentContext!.findRenderObject()! as RenderBox).globalToLocal(global);
+    return _songAt(p) != null || (p.dy > _drawerTop && _drawer.hit(context, global) != null);
+  }
+
   void _lift(_Held held, Offset p) {
     HapticFeedback.mediumImpact();
     FocusManager.instance.primaryFocus?.unfocus();
@@ -434,8 +440,8 @@ class _PlaylistEditorState extends State<PlaylistEditor> with TickerProviderStat
         key: _areaKey,
         // Um reconhecedor para a tela toda: a linha de onde o arrasto saiu pode sumir da lista no caminho.
         gestures: {
-          LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-            LongPressGestureRecognizer.new,
+          _Hold: GestureRecognizerFactoryWithHandlers<_Hold>(
+            () => _Hold(_onSomething),
             (it) => it
               ..onLongPressStart = ((d) => _press(d.localPosition, grip: false))
               ..onLongPressMoveUpdate = ((d) => _move(d.localPosition))
@@ -758,6 +764,16 @@ class _Ghost extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Segurar só vale em cima do que dá para levantar.
+class _Hold extends LongPressGestureRecognizer {
+  _Hold(this.allowed);
+
+  final bool Function(Offset global) allowed;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) => allowed(event.position) && super.isPointerAllowed(event);
 }
 
 /// A alça pega na hora, antes que a lista role.

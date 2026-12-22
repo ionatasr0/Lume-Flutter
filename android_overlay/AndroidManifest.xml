@@ -33,6 +33,29 @@
             </intent-filter>
         </activity>
 
+        <!-- "Abrir com": toca por cima do app que mandou o arquivo, numa tarefa separada da do Lume. -->
+        <activity
+            android:name=".FloatingActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.jonatas.lume_mini.janelinha"
+            android:excludeFromRecents="true"
+            android:theme="@style/Janelinha"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:mimeType="audio/*"/>
+                <data android:mimeType="application/ogg"/>
+                <data android:mimeType="application/x-ogg"/>
+                <data android:mimeType="application/flac"/>
+            </intent-filter>
+        </activity>
+
         <service
             android:name="com.interbus.ondaplayer.playback.PlaybackService"
             android:exported="false"

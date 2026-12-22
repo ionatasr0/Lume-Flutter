@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import 'diary.dart';
@@ -21,6 +23,9 @@ class Slide extends ChangeNotifier {
   final SpringDescription _exit;
   static final _back = Motion.spring(0.8, 500);
 
+  /// Quanto o dedo anda entre fechada e aberta; nulo é a altura da tela.
+  double? travel;
+
   /// 0 = fora da tela, 1 = no lugar.
   final AnimationController position;
 
@@ -37,6 +42,14 @@ class Slide extends ChangeNotifier {
 
   /// Com o dedo a tela cola: nada de mola até soltar.
   bool _held = false;
+
+  bool get held => _held;
+
+  /// O gesto de agora começou com a lista no topo: só esse leva a tela, voltar ao topo não.
+  bool fromTop = false;
+
+  /// O dedo está abrindo, e não fechando.
+  bool _rising = false;
 
   void _moved() => _set(shown: position.value > 0, covering: !_held && isOpen && position.value >= 1 && !position.isAnimating);
 
@@ -80,27 +93,40 @@ class Slide extends ChangeNotifier {
     }
   }
 
-  void dragStart() {
-    if (!isOpen) return;
+  /// O dedo pegou a tela para descer ou, com ela fechada e [rising], para subir.
+  void dragStart({bool rising = false}) {
+    if (!isOpen && !rising && !shown) return;
     _held = true;
+    _rising = !isOpen;
     position.stop();
+    if (!isOpen) {
+      isOpen = true;
+      if (!shown) clock.forward(from: 0);
+      position.value = position.value.clamp(_least, 1.0);
+      notifyListeners();
+    }
     _moved();
   }
 
+  /// Com o dedo nela, a tela nunca some de vez: dá para mudar de ideia no mesmo gesto.
+  static const _least = 0.0001;
+
   void drag(double fraction) {
-    if (_held) position.value = (position.value - fraction).clamp(0.0, 1.0);
+    if (_held) position.value = (position.value - fraction).clamp(_least, 1.0);
   }
 
-  /// Passou de 22% da tela ou foi um arremesso ([fling]): termina de descer de onde o dedo soltou.
-  void dragEnd({required bool fling}) {
+  /// Vale um arremesso ([speed], em telas por segundo para baixo, com [fling]) ou ter passado de 22%
+  /// do caminho. A mola continua na velocidade do dedo.
+  void dragEnd({bool fling = false, double speed = 0}) {
     if (!_held) return;
     _held = false;
-    if (fling || position.value < 0.78) {
+    final stay = fling ? speed < 0 : position.value >= (_rising ? 0.22 : 0.78);
+    if (stay) {
+      _animate(position.animateWith(Motion.run(_back, position.value, 1, -speed)), 1);
+    } else {
       isOpen = false;
       notifyListeners();
-      _animate(position.animateTo(0, duration: const Duration(milliseconds: 180), curve: Curves.fastOutSlowIn), 0);
-    } else {
-      _animate(position.animateWith(Motion.run(_back, position.value, 1)), 1);
+      _animate(position.animateWith(Motion.run(_exit, position.value, 0, min(-speed, 0))), 0);
     }
   }
 
@@ -136,12 +162,32 @@ class _Offset extends Animatable<Offset> {
   Offset transform(double t) => Offset(0, 1 - t.clamp(0.0, 1.0));
 }
 
-/// Descer com o dedo a partir de [child].
+/// Descer com o dedo a partir de [child] ou, com [rising], subir a tela fechada.
 class DragDown extends StatelessWidget {
-  const DragDown({super.key, required this.slide, required this.child});
+  const DragDown({super.key, required this.slide, this.rising = false, required this.child});
 
   final Slide slide;
+  final bool rising;
   final Widget child;
+
+  /// Numa lista já no começo, puxar mais leva a tela inteira.
+  bool _scrolled(ScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical || rising) return false;
+    final way = slide.travel ?? 800;
+    switch (n) {
+      case ScrollStartNotification(:final metrics):
+        slide.fromTop = metrics.extentBefore <= 0;
+      case OverscrollNotification(:final overscroll, dragDetails: _?) when overscroll < 0 && slide.fromTop:
+        if (!slide.held) slide.dragStart();
+        slide.drag(-overscroll / way);
+      case ScrollUpdateNotification(:final scrollDelta?, dragDetails: _?) when slide.held:
+        slide.drag(-scrollDelta / way);
+      case ScrollEndNotification(:final dragDetails) when slide.held:
+        final speed = dragDetails?.primaryVelocity ?? 0;
+        slide.dragEnd(fling: speed.abs() > 600, speed: speed / way);
+    }
+    return false;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -149,11 +195,14 @@ class DragDown extends StatelessWidget {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onVerticalDragStart: (_) => slide.dragStart(),
-      onVerticalDragUpdate: (d) => slide.drag(d.delta.dy / height),
-      onVerticalDragEnd: (d) => slide.dragEnd(fling: d.velocity.pixelsPerSecond.dy * dpr > 1400),
-      onVerticalDragCancel: () => slide.dragEnd(fling: false),
-      child: child,
+      onVerticalDragStart: (_) => slide.dragStart(rising: rising),
+      onVerticalDragUpdate: (d) => slide.drag(d.delta.dy / (slide.travel ?? height)),
+      onVerticalDragEnd: (d) {
+        final speed = d.velocity.pixelsPerSecond.dy;
+        slide.dragEnd(fling: speed.abs() * dpr > 1400, speed: speed / (slide.travel ?? height));
+      },
+      onVerticalDragCancel: slide.dragEnd,
+      child: NotificationListener<ScrollNotification>(onNotification: _scrolled, child: child),
     );
   }
 }

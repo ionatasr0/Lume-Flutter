@@ -133,6 +133,17 @@ object Playback {
         if (shuffle) OndaPlayer.setShuffle(true)
     }
 
+    /** Uma música que chegou de fora entra logo depois da atual e assume, sem perder a fila. */
+    fun playInQueue(item: OndaPlayer.Item, positionMs: Long, play: Boolean) {
+        if (!ready) return
+        if (OndaPlayer.items.isEmpty()) OndaPlayer.setItems(listOf(item), 0, positionMs)
+        else {
+            OndaPlayer.insertItems(OndaPlayer.index + 1, listOf(item), nextInOrder = true)
+            OndaPlayer.seekTo(OndaPlayer.items.indexOfFirst { it.key == item.key }, positionMs)
+        }
+        if (play) OndaPlayer.play()
+    }
+
     fun playNext(track: Track) = playNextAll(listOf(track))
 
     /** Várias músicas logo depois da atual, na ordem da lista. Com a fila vazia, toca a lista do começo. */

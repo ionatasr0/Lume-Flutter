@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'diary.dart';
+import 'floating.dart';
 import 'labs.dart';
 import 'library.dart';
 import 'look.dart';
@@ -29,6 +30,14 @@ Future<void> main() async {
   Playlists.connect();
   final player = LumePlayer()..connect();
   runApp(LumeApp(player: player, store: SongStore(player)));
+}
+
+/// A janelinha de "Abrir com": outro motor de tela, só com ela, por cima do app que mandou o arquivo.
+@pragma('vm:entry-point')
+Future<void> janelinha() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await (Look.load(), SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge)).wait;
+  runApp(FloatingApp(player: LumePlayer()..connect()));
 }
 
 class LumeApp extends StatelessWidget {

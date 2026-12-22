@@ -2,20 +2,11 @@ import 'package:flutter/material.dart';
 
 import 'icons.dart';
 import 'library.dart';
+import 'sheet.dart';
 import 'shell.dart';
 import 'song.dart';
 import 'theme.dart';
 import 'widgets.dart';
-
-/// Uma folha que sobe de baixo, com as cores do tema mesmo quando aberta do player.
-Future<void> showSheet(ShellState shell, Widget child) => showModalBottomSheet<void>(
-      context: shell.context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: shell.context.c.bg,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
-      builder: (context) => child,
-    );
 
 /// "Informações da música".
 void showSongInfo(ShellState shell, Song song) => showSheet(shell, _SongInfo(shell, song));
@@ -58,15 +49,6 @@ class _SongInfoState extends State<_SongInfo> {
 
   /// Enquanto o arquivo não é lido, "…"; se não deu para saber, "—".
   String _or(String? known) => known ?? (_read ? '—' : '…');
-
-  static String _size(int bytes) {
-    String point(double n, String unit) => '${n.toStringAsFixed(1).replaceAll('.', ',')} $unit';
-    return bytes >= 1 << 30
-        ? point(bytes / (1 << 30), 'GB')
-        : bytes >= 1 << 20
-            ? point(bytes / (1 << 20), 'MB')
-            : '${bytes ~/ 1024} KB';
-  }
 
   static String _date(int seconds) {
     final d = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
@@ -140,7 +122,7 @@ class _SongInfoState extends State<_SongInfo> {
                     children: [
                       for (final (label, value) in [
                         ('Duração', clock(Duration(milliseconds: song.durationMs))),
-                        ('Tamanho', bytes > 0 ? _size(bytes) : _or(null)),
+                        ('Tamanho', bytes > 0 ? fileSize(bytes) : _or(null)),
                         ('Taxa média', _or(_number('kbps') > 0 ? '${_number('kbps')} kbps' : null)),
                       ])
                         Expanded(

@@ -5,7 +5,7 @@ import 'library.dart';
 import 'player.dart';
 import 'shell.dart';
 import 'song.dart';
-import 'song_info.dart';
+import 'sheet.dart';
 import 'theme.dart';
 import 'widgets.dart';
 

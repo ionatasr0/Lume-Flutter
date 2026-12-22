@@ -19,6 +19,13 @@ object ResumeStore {
             .apply()
     }
 
+    /** Põe uma música no fim da fila guardada. */
+    fun append(context: Context, id: Long) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val ids = prefs.getString("ids", null).orEmpty()
+        prefs.edit().putString("ids", if (ids.isEmpty()) "$id" else "$ids,$id").apply()
+    }
+
     fun saveOrigin(context: Context, origin: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("origin", origin).apply()
     }

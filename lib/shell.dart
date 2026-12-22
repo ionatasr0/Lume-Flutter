@@ -5,9 +5,11 @@ import 'art.dart';
 import 'collection_tab.dart';
 import 'collection_page.dart';
 import 'dock.dart';
+import 'flight.dart';
 import 'folders_tab.dart';
 import 'icons.dart';
 import 'labs_screen.dart';
+import 'library.dart';
 import 'look.dart';
 import 'motion.dart';
 import 'player.dart';
@@ -54,6 +56,9 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
   late final queueSlide = Slide(this, 'Abrir e fechar a fila', enter: Motion.spring(0.88, 300), exit: Motion.spring(1, 400));
   late final _slides = Listenable.merge([playerSlide, queueSlide]);
 
+  /// O caminho da capa entre o miniplayer e o player.
+  final spots = CoverSpots();
+
   final pages = PageController();
   final tab = ValueNotifier(LumeTab.faixas);
 
@@ -68,6 +73,19 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
     WidgetsBinding.instance.addObserver(this);
     widget.player.nowId.addListener(_prepareArt);
     widget.store.load();
+    Library.onOpenPlayer(_wantPlayer);
+  }
+
+  /// Vem da janelinha: se o motor ainda não contou o que toca, espera.
+  void _wantPlayer() {
+    if (!mounted) return;
+    if (widget.player.current != null) return openPlayer();
+    void wait() {
+      widget.player.nowId.removeListener(wait);
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? openPlayer() : null);
+    }
+
+    widget.player.nowId.addListener(wait);
   }
 
   @override
@@ -206,9 +224,7 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
                 return Offstage(offstage: covered, child: TickerMode(enabled: !covered, child: IgnorePointer(ignoring: busy, child: child)));
               },
             ),
-            Tinted(
-              palette: Look.now.dark,
-              child: ValueListenableBuilder(
+            ValueListenableBuilder(
                 valueListenable: widget.player.nowId,
                 builder: (context, id, _) => id == null
                     ? const SizedBox.shrink()
@@ -217,13 +233,17 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
                         children: [
                           ListenableBuilder(
                             listenable: queueSlide,
-                            child: SlideOver(slide: playerSlide, child: PlayerScreen(player: widget.player, slide: playerSlide, openQueue: queueSlide.open)),
+                            child: Flight(
+                              slide: playerSlide,
+                              spots: spots,
+                              player: widget.player,
+                              child: Tinted(palette: Look.now.dark, child: PlayerScreen(player: widget.player, slide: playerSlide, spots: spots, openQueue: queueSlide.open)),
+                            ),
                             builder: (context, child) => Offstage(offstage: queueSlide.covering, child: TickerMode(enabled: !queueSlide.covering, child: child!)),
                           ),
-                          SlideOver(slide: queueSlide, child: QueueScreen(player: widget.player, slide: queueSlide)),
+                          Tinted(palette: Look.now.dark, child: SlideOver(slide: queueSlide, child: QueueScreen(player: widget.player, slide: queueSlide))),
                         ],
                       ),
-              ),
             ),
           ],
         ),

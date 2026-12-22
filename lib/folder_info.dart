@@ -5,6 +5,7 @@ import 'folders_tab.dart';
 import 'icons.dart';
 import 'library.dart';
 import 'player.dart';
+import 'sheet.dart';
 import 'shelves.dart';
 import 'song.dart';
 import 'song_store.dart';
@@ -12,15 +13,7 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// Detalhes da pasta: onde ela está, quanto ocupa e o que tem dentro.
-void showFolderInfo(BuildContext context, LumePlayer player, SongStore store, Folder folder) => showModalBottomSheet<void>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: context.c.bg,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
-      builder: (context) => _FolderInfo(player: player, store: store, folder: folder),
-    );
+void showFolderInfo(BuildContext context, LumePlayer player, SongStore store, Folder folder) => openSheet(context, _FolderInfo(player: player, store: store, folder: folder));
 
 class _FolderInfo extends StatefulWidget {
   const _FolderInfo({required this.player, required this.store, required this.folder});

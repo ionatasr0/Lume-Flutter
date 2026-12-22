@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OffsetLayer, RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lume_mini/floating.dart';
+import 'package:lume_mini/dock.dart';
 import 'package:lume_mini/art.dart';
 import 'package:lume_mini/karaoke.dart';
 import 'package:lume_mini/labs.dart';
@@ -22,6 +24,7 @@ import 'package:lume_mini/shell.dart';
 import 'package:lume_mini/song_drawer.dart';
 import 'package:lume_mini/song_store.dart';
 import 'package:lume_mini/theme.dart';
+import 'package:lume_mini/widgets.dart';
 
 /// Com LUME_TELAS=pasta, cada parada do teste também vira uma imagem, para conferir a aparência.
 final _shots = Platform.environment['LUME_TELAS'];
@@ -150,6 +153,8 @@ void main() {
   late LumePlayer player;
   var answer = _answer(null);
   var adjustments = <String>[];
+  var refuse = false;
+  var wantsPlayer = false;
   late Map<(int, int), Uint8List> art;
   final playing = <Object?, Object?>{
     'ids': Int64List.fromList([for (var i = 1; i <= 24; i++) i]),
@@ -236,6 +241,18 @@ void main() {
           return <String, Object?>{'adjustments': adjustments, 'bitPerfectWanted': false, 'sdk': 34, 'channels': args!['deep'] == true ? 2 : null};
         case 'share':
           sent.add(call);
+        case 'places':
+          return <String, Object?>{'now': 'Download', 'folders': ['Music', 'Music/Marés', 'Music/Samba', 'Podcasts/Samba'], 'canReturn': false, 'whatsapp': true};
+        case 'moveFile':
+          sent.add(call);
+          if (refuse) throw PlatformException(code: 'desistiu');
+        case 'copyFile':
+          sent.add(call);
+          return 501;
+        case 'undoCopy':
+          sent.add(call);
+        case 'wantsPlayer':
+          return wantsPlayer;
         case 'folderInfo':
           return <String, int>{'total': 128 << 30, 'free': 41 << 30, 'plays': 87};
         case 'setFolderOrder':
@@ -1412,5 +1429,268 @@ void main() {
     await tester.tap(find.text('Informações'));
     await settle(tester);
     await shot(tester, '111-info-claro');
+  });
+
+  testWidgets('o miniplayer cresce com o dedo e volta no mesmo gesto', (tester) async {
+    await open(tester);
+    final s = shell(tester);
+    final pill = tester.getRect(find.byType(MiniPlayer));
+    var hand = await tester.startGesture(pill.center);
+    // Segurar forte não abre nada sozinho.
+    await tester.pump(const Duration(seconds: 1));
+    expect(s.playerSlide.shown, isFalse);
+    for (var i = 0; i < 12; i++) {
+      await hand.moveBy(const Offset(0, -25));
+      await tester.pump(const Duration(milliseconds: 16));
+      if (i == 3) await shot(tester, '120-capa-subindo-cedo');
+    }
+    await shot(tester, '121-capa-subindo');
+    final half = s.playerSlide.position.value;
+    expect(half, inInclusiveRange(0.3, 0.5));
+    // Sem soltar, desce de novo: fecha.
+    for (var i = 0; i < 12; i++) {
+      await hand.moveBy(const Offset(0, 25));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await hand.up();
+    await settle(tester);
+    expect(s.playerSlide.isOpen, isFalse);
+    expect(s.playerSlide.shown, isFalse);
+
+    hand = await tester.startGesture(pill.center);
+    for (var i = 0; i < 14; i++) {
+      await hand.moveBy(const Offset(0, -25));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    await hand.up();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      await shot(tester, '122-capa-pousando-$i');
+    }
+    await settle(tester);
+    expect(s.playerSlide.covering, isTrue);
+    // Das letras, a capa volta do cabeçalho.
+    await tester.tap(find.text('Letras'));
+    await settle(tester);
+    s.playerSlide.close();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await shot(tester, '123-capa-das-letras');
+    await settle(tester);
+    expect(s.playerSlide.shown, isFalse);
+  });
+
+  testWidgets('segurar e deslizar para baixo fecha o player de qualquer canto', (tester) async {
+    await open(tester);
+    final s = shell(tester);
+    s.openPlayer();
+    await settle(tester);
+    final spots = {
+      'capa': const Offset(200, 250),
+      'título': tester.getCenter(find.byType(FitTitle)),
+      'coração': tester.getCenter(find.bySemanticsLabel('Favoritar').last),
+      'tocar': tester.getCenter(find.bySemanticsLabel('Tocar').last),
+      'tempo': tester.getCenter(find.bySemanticsLabel('Posição da música')),
+      'painéis': tester.getCenter(find.text('Labs').last),
+      'fila': tester.getCenter(find.text('Fila')),
+    };
+    for (final MapEntry(key: name, value: at) in spots.entries) {
+      s.openPlayer();
+      await settle(tester);
+      final hand = await tester.startGesture(at);
+      await tester.pump(const Duration(seconds: 1));
+      for (var i = 0; i < 12; i++) {
+        await hand.moveBy(const Offset(0, 25));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await hand.up();
+      await settle(tester);
+      expect(s.playerSlide.shown, isFalse, reason: name);
+    }
+  });
+
+  testWidgets('no Labs do player, puxar a lista do começo fecha', (tester) async {
+    await open(tester);
+    final s = shell(tester);
+    s.openPlayer();
+    await settle(tester);
+    await tester.tap(find.text('Labs').last);
+    await settle(tester);
+    final hand = await tester.startGesture(tester.getCenter(find.text('Equalizador').last));
+    for (var i = 0; i < 12; i++) {
+      await hand.moveBy(const Offset(0, 25));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await hand.up();
+    await settle(tester);
+    expect(s.playerSlide.shown, isFalse);
+  });
+
+  testWidgets('deslizar fecha a folha e o menu, mesmo por cima do texto', (tester) async {
+    await open(tester);
+    await tester.longPress(find.text('Canção do asfalto').first);
+    await settle(tester);
+    expect(find.text('Informações'), findsOneWidget);
+    await tester.dragFrom(const Offset(200, 700), const Offset(0, 60));
+    await settle(tester);
+    expect(find.text('Informações'), findsNothing);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.longPress(find.text('Canção do asfalto').first);
+    await settle(tester);
+    await tester.tap(find.text('Informações'));
+    await settle(tester);
+    // Um tantinho e volta; depois, fecha.
+    await tester.drag(find.text('Tamanho'), const Offset(0, 60), warnIfMissed: false);
+    await settle(tester);
+    expect(find.text('Tamanho'), findsOneWidget);
+    await tester.drag(find.text('Tamanho'), const Offset(0, 300), warnIfMissed: false);
+    await settle(tester);
+    expect(find.text('Tamanho'), findsNothing);
+  });
+
+  testWidgets('na gaveta, segurar a cabeça e deslizar também fecha', (tester) async {
+    await open(tester);
+    shell(tester).editPlaylist(71);
+    await settle(tester);
+    drawer(tester).settle(DrawerStop.half);
+    await settle(tester);
+    final head = tester.getCenter(find.bySemanticsLabel('Fechar a gaveta de músicas'));
+    final hand = await tester.startGesture(head);
+    await tester.pump(const Duration(seconds: 1));
+    for (var i = 0; i < 12; i++) {
+      await hand.moveBy(const Offset(0, 30));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await hand.up();
+    await settle(tester);
+    expect(drawer(tester).stop, DrawerStop.closed);
+  });
+
+  testWidgets('mover e copiar para outra pasta', (tester) async {
+    refuse = true;
+    await open(tester);
+    shell(tester).openPlayer();
+    await settle(tester);
+    Future<void> sheet() async {
+      await tester.tap(find.bySemanticsLabel('Mais opções').last);
+      await settle(tester);
+      await tester.tap(find.text('Mover de pasta'));
+      await settle(tester);
+    }
+
+    await tester.tap(find.bySemanticsLabel('Mais opções').last);
+    await settle(tester);
+    await shot(tester, '124-menu-mover');
+    await tester.tapAt(const Offset(20, 700));
+    await settle(tester);
+    await sheet();
+    expect(find.textContaining('agora em Download'), findsOneWidget);
+    expect(find.text('Music › Samba'), findsOneWidget);
+    await tester.tap(find.text('Mover aqui'), warnIfMissed: false);
+    expect(sent.where((c) => c.method == 'moveFile'), isEmpty);
+    await tester.tap(find.text('Marés').last);
+    await settle(tester);
+    await shot(tester, '125-mover');
+    await tester.tap(find.text('Mover aqui'));
+    await settle(tester);
+    expect(find.textContaining('Nada mudou'), findsOneWidget);
+    refuse = false;
+    await tester.tap(find.text('Mover aqui'));
+    await settle(tester);
+    expect(sent.last.arguments, {'id': 1, 'to': 'Music/Marés'});
+    expect(find.text('Movida para Marés'), findsOneWidget);
+    // De Download não tem volta.
+    expect(find.text('Desfazer'), findsNothing);
+    await sheet();
+    await tester.tap(find.text('Nova pasta'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).last, 'a/b');
+    await tester.pump();
+    expect(find.textContaining('Sem /'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'Viagem');
+    await tester.pump();
+    await tester.tap(find.text('Criar'));
+    await tester.tap(find.text('Copiar'));
+    await settle(tester);
+    await tester.tap(find.text('Copiar aqui'));
+    await settle(tester);
+    expect(sent.last.arguments, {'id': 1, 'to': 'Music/Viagem'});
+    await shot(tester, '126-copiada');
+    await tester.tap(find.text('Desfazer'));
+    await settle(tester);
+    expect(sent.last.method, 'undoCopy');
+    expect(sent.last.arguments, {'id': 501});
+  });
+
+  testWidgets('vindo da janelinha, o player já abre', (tester) async {
+    wantsPlayer = true;
+    addTearDown(() => wantsPlayer = false);
+    await open(tester);
+    expect(shell(tester).playerSlide.isOpen, isTrue);
+  });
+
+  testWidgets('a janelinha: toca, soma à fila, mostra o arquivo e fecha', (tester) async {
+    await open(tester);
+    final calls = <String>[];
+    var fail = false;
+    messenger.setMockMethodCallHandler(const MethodChannel('lume/flutuante'), (call) async {
+      calls.add(call.method);
+      switch (call.method) {
+        case 'open':
+          if (fail) throw PlatformException(code: 'lume', message: 'Não consegui abrir este arquivo.');
+          return <String, Object?>{'file': 'AUD-0001 - Onda curta.flac', 'folder': null, 'bytes': 31457280, 'known': false, 'waiting': 'Noite adentro'};
+        case 'cover':
+          return art[(3, 132)];
+        case 'openInLume':
+          throw PlatformException(code: 'lume', message: 'Não consegui guardar este arquivo.');
+      }
+      return null;
+    });
+    Future<void> window(LumeTheme theme, double scale) async {
+      Look.now.change(theme: theme);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      await tester.pumpWidget(const SizedBox());
+      final p = LumePlayer();
+      await tester.pumpWidget(ColoredBox(color: const Color(0xFF2F5D50), child: FloatingApp(player: p)));
+      p.apply({
+        ...playing,
+        'ids': Int64List.fromList([-1]),
+        'keys': Int32List.fromList([0]),
+        'songs': [{'id': -1, 'title': 'Onda curta', 'artist': 'Marés', 'album': 'Sal', 'albumId': 0, 'durationMs': 185000, 'uri': 'content://x/1'}],
+        'upcoming': Int32List(0),
+      });
+      await settle(tester);
+    }
+
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await window(LumeTheme.preto, 1);
+    await shot(tester, '127-janelinha');
+    expect(find.textContaining('está pausada'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Avançar 10 segundos'));
+    expect((sent.last.arguments as Map)['ms'], 72000);
+    await tester.tap(find.bySemanticsLabel('Tocar'));
+    expect(sent.last.method, 'toggle');
+    await tester.tap(find.bySemanticsLabel(RegExp('^Detalhes do arquivo')));
+    await settle(tester);
+    expect(find.text('30,0 MB'), findsOneWidget);
+    expect(find.text('Pasta'), findsNothing);
+    await tester.tap(find.text('Adicionar à fila'));
+    await settle(tester);
+    expect(find.text('Na fila'), findsOneWidget);
+    await tester.tap(find.text('Abrir no Lume'));
+    await settle(tester);
+    expect(find.text('Não consegui guardar este arquivo.'), findsOneWidget);
+    await shot(tester, '128-janelinha-detalhes');
+    await tester.drag(find.text('Onda curta'), const Offset(0, 300));
+    await settle(tester);
+    expect(calls.last, 'close');
+    await window(LumeTheme.claro, 1.6);
+    await shot(tester, '129-janelinha-clara');
+    fail = true;
+    await window(LumeTheme.preto, 1);
+    expect(find.text('Não consegui abrir este arquivo.'), findsOneWidget);
+    await shot(tester, '130-janelinha-erro');
   });
 }

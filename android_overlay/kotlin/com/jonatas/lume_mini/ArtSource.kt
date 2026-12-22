@@ -26,19 +26,24 @@ object ArtSource {
     fun decode(context: Context, trackId: Long, px: Int): Bitmap? {
         if (trackId <= 0) return null
         val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, trackId)
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(context, uri)
-            retriever.embeddedPicture?.let { bytes -> sampled(px) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }?.let { return it } }
-        } catch (_: Exception) {
-            // Arquivo sem etiqueta legível: tenta os outros caminhos.
-        } finally {
-            runCatching { retriever.release() }
-        }
+        embedded(context, uri, px)?.let { return it }
         folderCover(context.contentResolver, uri, px)?.let { return it }
         if (Build.VERSION.SDK_INT < 29) return null
         return runCatching { context.contentResolver.loadThumbnail(uri, Size(px, px), null) }.getOrNull()
             ?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
+    }
+
+    /** Só a capa gravada dentro do arquivo: serve também para o que não está na biblioteca. */
+    fun embedded(context: Context, uri: Uri, px: Int): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            retriever.embeddedPicture?.let { bytes -> sampled(px) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) } }
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     private fun folderCover(resolver: ContentResolver, uri: Uri, px: Int): Bitmap? = runCatching {

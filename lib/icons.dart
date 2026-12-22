@@ -148,6 +148,8 @@ abstract final class Glyphs {
   static final playNext = Glyph(['M3,6 h18', 'M3,12 h8', 'M3,18 h8'], fill: ['M15,11 l6,3.5 l-6,3.5 Z']);
   static final addQueue = Glyph(['M3,6 h18', 'M3,12 h18', 'M3,18 h9', 'M18,15 v6', 'M15,18 h6']);
   static final check = Glyph(['M5,12.5 l4.5,4.5 L19,7.5'], width: 2.2);
+  static final back10 = Glyph(['M5,11 a7,7 0 1 1 2,6', 'M5,5 v6 h6']);
+  static final forward10 = Glyph(['M19,11 a7,7 0 1 0 -2,6', 'M19,5 v6 h-6']);
   static final info = Glyph(['O12,12,9', 'M12,11 v6', 'M12,7.5 v0.5']);
   static final headphones = Glyph(['M4,15 v-3 a8,8 0 0 1 16,0 v3', 'M4,14 h3 v6 H4 Z', 'M17,14 h3 v6 h-3 Z'], width: 1.8);
   static final speaker = Glyph(['M4,9.5 h3.5 l4.5,-4 v13 l-4.5,-4 H4 Z', 'M15.5,9 a4.2,4.2 0 0 1 0,6', 'M18,6.5 a7.8,7.8 0 0 1 0,11'], width: 1.8);

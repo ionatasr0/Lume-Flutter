@@ -1,6 +1,7 @@
 package com.jonatas.lume_mini
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -51,6 +52,10 @@ class MainActivity : FlutterActivity() {
     private var labs: LabsBridge? = null
     private var playlists: PlaylistsBridge? = null
     private var pending: MethodChannel.Result? = null
+    private var mover: FileMover? = null
+    private var channel: MethodChannel? = null
+    /** "Abrir no Lume" na janelinha: a tela sobe o player assim que puder. */
+    private var openPlayer = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         BlackBox.install(applicationContext)
@@ -58,6 +63,7 @@ class MainActivity : FlutterActivity() {
         UserStore.init(this)
         OutputRoute.init(this)
         super.onCreate(savedInstanceState)
+        openPlayer = savedInstanceState == null && intent.getBooleanExtra(OPEN_PLAYER, false)
         // Pede a taxa mais alta da tela, na mesma resolução.
         val mode = window.decorView.display?.mode ?: @Suppress("DEPRECATION") windowManager.defaultDisplay.mode
         @Suppress("DEPRECATION")
@@ -67,14 +73,35 @@ class MainActivity : FlutterActivity() {
         if (best != null) window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(OPEN_PLAYER, false)) channel?.invokeMethod("openPlayer", null)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Abriu o Lume com a janelinha tocando em outro app: ela sai e a fila de antes volta.
+        FloatingActivity.dismiss()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         bridge = PlayerBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         lyrics = LyricsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         labs = LabsBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         playlists = PlaylistsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lume/library").setMethodCallHandler { call, result ->
+        val files = FileMover(this, worker).also { mover = it }
+        val library = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lume/library").also { channel = it }
+        library.setMethodCallHandler { call, result ->
             when (call.method) {
+                "wantsPlayer" -> {
+                    result.success(openPlayer)
+                    openPlayer = false
+                }
+                "places" -> background(result) { files.places(call.argument<Number>("id")!!.toLong()) }
+                "moveFile" -> files.move(call.argument<Number>("id")!!.toLong(), call.argument<String>("to")!!, result)
+                "copyFile" -> files.copy(call.argument<Number>("id")!!.toLong(), call.argument<String>("to")!!, result)
+                "undoCopy" -> files.undoCopy(call.argument<Number>("id")!!.toLong(), result)
                 "permission" -> askPermission(result)
                 "songs" -> songs(result)
                 "art" -> {
@@ -118,7 +145,7 @@ class MainActivity : FlutterActivity() {
                         .putBoolean("desc:$path", call.argument<Boolean>("desc") == true).apply()
                     result.success(null)
                 }
-                "look" -> result.success(look())
+                "look" -> result.success(look(this))
                 "setLook" -> {
                     setLook(call)
                     result.success(null)
@@ -192,7 +219,7 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("O FlutterActivity ainda usa este caminho")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (lyrics?.onPicked(requestCode, data) != true && playlists?.onPicked(requestCode, data) != true) @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (mover?.onAnswer(requestCode, resultCode) != true && lyrics?.onPicked(requestCode, data) != true && playlists?.onPicked(requestCode, data) != true) @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onStop() {
@@ -234,20 +261,7 @@ class MainActivity : FlutterActivity() {
         return out.toByteArray()
     }
 
-    /** A ordem escolhida em cada pasta, no mesmo arquivo de preferências do Lume. */
-    private val folderOrders by lazy { getSharedPreferences("onda_folder_sort", MODE_PRIVATE) }
-
-    /** As escolhas de aparência ficam no mesmo lugar e com as mesmas chaves do Lume. */
-    private fun look(): Map<String, Any> = OndaSettings.appearance.value.let {
-        mapOf(
-            "theme" to it.theme.key, "accent" to it.accent, "cols" to it.trackCols,
-            "sort" to it.homeSort.key, "desc" to it.homeSortDesc,
-            "albumCols" to it.albumCols, "artistCols" to it.artistCols, "insideCols" to it.collectionCols,
-            "artists" to (it.colecaoView == HomeView.Artistas),
-            // Caminho → ordem, e "desc:caminho" → sentido.
-            "folderOrders" to folderOrders.all,
-        )
-    }
+    private val folderOrders by lazy { folderOrders(this) }
 
     private fun setLook(call: MethodCall) = OndaSettings.updateAppearance { now ->
         now.copy(
@@ -261,5 +275,24 @@ class MainActivity : FlutterActivity() {
             collectionCols = call.argument<Int>("insideCols")!!,
             colecaoView = if (call.argument<Boolean>("artists") == true) HomeView.Artistas else HomeView.Albuns,
         )
+    }
+
+    companion object {
+        const val OPEN_PLAYER = "abrir_player"
+
+        /** A ordem escolhida em cada pasta, no mesmo arquivo de preferências do Lume. */
+        private fun folderOrders(context: Context) = context.getSharedPreferences("onda_folder_sort", MODE_PRIVATE)
+
+        /** As escolhas de aparência ficam no mesmo lugar e com as mesmas chaves do Lume. */
+        fun look(context: Context): Map<String, Any> = OndaSettings.appearance.value.let {
+            mapOf(
+                "theme" to it.theme.key, "accent" to it.accent, "cols" to it.trackCols,
+                "sort" to it.homeSort.key, "desc" to it.homeSortDesc,
+                "albumCols" to it.albumCols, "artistCols" to it.artistCols, "insideCols" to it.collectionCols,
+                "artists" to (it.colecaoView == HomeView.Artistas),
+                // Caminho → ordem, e "desc:caminho" → sentido.
+                "folderOrders" to folderOrders(context).all,
+            )
+        }
     }
 }

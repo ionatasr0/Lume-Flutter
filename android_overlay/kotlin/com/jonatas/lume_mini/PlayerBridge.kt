@@ -6,6 +6,7 @@ import com.interbus.ondaplayer.data.LibraryState
 import com.interbus.ondaplayer.data.OndaSettings
 import com.interbus.ondaplayer.data.UserStore
 import com.interbus.ondaplayer.engine.OndaEngine
+import com.interbus.ondaplayer.playback.Guest
 import com.interbus.ondaplayer.playback.OndaPlayer
 import com.interbus.ondaplayer.playback.OutputRoute
 import com.interbus.ondaplayer.playback.Playback
@@ -89,6 +90,8 @@ class PlayerBridge(private val context: Context, messenger: BinaryMessenger) :
 
     private fun send(queue: Boolean) {
         val out = sink ?: return
+        // A janelinha tem a própria tela; aqui a fila segue como estava.
+        if (Guest.active) return
         val state = HashMap<String, Any?>()
         if (queue) {
             val items = OndaPlayer.items

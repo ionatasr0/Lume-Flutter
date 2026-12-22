@@ -157,6 +157,34 @@ object OndaPlayer {
         changed(timeline = true, disc = true)
     }
 
+    /** A fila como está agora, com a ordem sorteada, para devolver igual depois de [restore]. */
+    class Snapshot(
+        val items: List<Item>,
+        val index: Int,
+        val positionMs: Long,
+        val shuffle: Boolean,
+        val repeat: Int,
+        val playing: Boolean,
+        internal val order: List<Int>,
+        internal val ended: Boolean,
+    )
+
+    fun snapshot() = Snapshot(queue.toList(), idx, positionMs(), shuffleOn, repeatMode, isPlaying || resumeOnGain, order.toList(), isEnded)
+
+    /** Devolve a fila de [snapshot], parada. */
+    fun restore(s: Snapshot) {
+        queue.clear()
+        queue.addAll(s.items)
+        idx = s.index
+        order = ArrayList(s.order)
+        shuffleOn = s.shuffle
+        repeatMode = s.repeat
+        isEnded = s.ended; isFailed = false; isHeld = false
+        pendingStartMs = if (s.ended) 0L else s.positionMs
+        restart()
+        changed(timeline = true, disc = true)
+    }
+
     /** Insere [list] em [at]. [nextInOrder]: no aleatório, entra logo depois da atual (senão, no fim). */
     fun insertItems(at: Int, list: List<Item>, nextInOrder: Boolean) {
         if (list.isEmpty()) return

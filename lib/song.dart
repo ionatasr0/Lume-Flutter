@@ -176,3 +176,13 @@ const _plain = {
 
 /// O texto digitado do mesmo jeito que [Song.words]: minúsculo e sem acento.
 String fold(String text) => text.toLowerCase().split('').map((c) => _plain[c] ?? c).join().replaceAll(RegExp('[\u0300-\u036f]'), '');
+
+/// "30,0 MB".
+String fileSize(int bytes) {
+  String point(double n, String unit) => '${n.toStringAsFixed(1).replaceAll('.', ',')} $unit';
+  return bytes >= 1 << 30
+      ? point(bytes / (1 << 30), 'GB')
+      : bytes >= 1 << 20
+          ? point(bytes / (1 << 20), 'MB')
+          : '${bytes ~/ 1024} KB';
+}

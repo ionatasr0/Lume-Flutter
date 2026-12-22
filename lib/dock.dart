@@ -6,6 +6,7 @@ import 'icons.dart';
 import 'motion.dart';
 import 'player.dart';
 import 'shell.dart';
+import 'slide.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -199,38 +200,57 @@ class _TabsState extends State<_Tabs> {
 }
 
 /// A faixa atual, numa pílula solta: a linha embaixo é o progresso. Tocar ou puxar para cima abre o player.
-class MiniPlayer extends StatefulWidget {
+class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key, required this.player});
 
   final LumePlayer player;
 
   @override
-  State<MiniPlayer> createState() => _MiniPlayerState();
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final shell = Shell.of(context);
+    const corner = BorderRadius.all(Radius.circular(Dock.mini / 2));
+    return ListenableBuilder(
+      listenable: shell.playerSlide,
+      // Com o player saindo daqui, quem aparece é ele.
+      builder: (context, child) => Opacity(opacity: shell.playerSlide.shown ? 0 : 1, child: child),
+      child: Semantics(
+        label: 'Abrir o player',
+        container: true,
+        child: DecoratedBox(
+          key: shell.spots.mini,
+          decoration: BoxDecoration(
+            color: MiniFace.color(c),
+            borderRadius: corner,
+            border: Border.all(color: c.line),
+            boxShadow: [BoxShadow(color: Color(c.light ? 0x26000000 : 0x66000000), blurRadius: 18, offset: const Offset(0, 6))],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(1),
+            child: DragDown(
+              slide: shell.playerSlide,
+              rising: true,
+              child: Material(type: MaterialType.transparency, child: InkWell(onTap: shell.openPlayer, borderRadius: corner, child: MiniFace(player: player))),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateMixin {
-  static final _spring = Motion.spring(0.86, 380);
-  late final _lift = AnimationController.unbounded(vsync: this);
-  double _pulled = 0;
+/// O que se lê no miniplayer. Sem [cover], o lugar dela fica vazio: é a capa que está voando.
+class MiniFace extends StatelessWidget {
+  const MiniFace({super.key, required this.player, this.cover = true});
 
-  @override
-  void dispose() {
-    _lift.dispose();
-    super.dispose();
-  }
+  final LumePlayer player;
+  final bool cover;
 
-  void _release() {
-    if (_pulled < -40) Shell.of(context).openPlayer();
-    _pulled = 0;
-    _lift.animateWith(Motion.run(_spring, _lift.value, 0));
-  }
+  static Color color(Palette c) => Color.alphaBlend(c.float, c.bg);
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final player = widget.player;
-    final color = Color.alphaBlend(c.float, c.bg);
-    const corner = BorderRadius.all(Radius.circular(Dock.mini / 2));
     final progress = PositionBuilder(
       player: player,
       every: const Duration(milliseconds: 500),
@@ -242,57 +262,23 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
         );
       },
     );
-    final body = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onVerticalDragUpdate: (d) {
-        _pulled = (_pulled + d.delta.dy).clamp(double.negativeInfinity, 0);
-        _lift.value = (_pulled * 0.5).clamp(-28.0, 0.0);
-      },
-      onVerticalDragEnd: (_) => _release(),
-      onVerticalDragCancel: _release,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: Shell.of(context).openPlayer,
-          borderRadius: corner,
-          child: SizedBox(
-            height: Dock.mini - 2,
-            child: Stack(
-              children: [
-                Positioned(left: 30, right: 30, bottom: 0, child: RepaintBoundary(child: progress)),
-                // A altura é fixa: letra maior que isso não caberia.
-                Padding(
-                  padding: const EdgeInsets.only(left: 7, right: 10),
-                  child: ListenableBuilder(listenable: player, builder: (context, _) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.4, child: Builder(builder: (context) => _content(context, color)))),
-                ),
-              ],
-            ),
+    return SizedBox(
+      height: Dock.mini - 2,
+      child: Stack(
+        children: [
+          Positioned(left: 30, right: 30, bottom: 0, child: RepaintBoundary(child: progress)),
+          // A altura é fixa: letra maior que isso não caberia.
+          Padding(
+            padding: const EdgeInsets.only(left: 7, right: 10),
+            child: ListenableBuilder(listenable: player, builder: (context, _) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.4, child: Builder(builder: (context) => _content(context, color(c))))),
           ),
-        ),
-      ),
-    );
-    return Semantics(
-      label: 'Abrir o player',
-      container: true,
-      child: AnimatedBuilder(
-        animation: _lift,
-        builder: (context, child) => Transform.translate(offset: Offset(0, _lift.value), child: child),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: corner,
-            border: Border.all(color: c.line),
-            boxShadow: [BoxShadow(color: Color(c.light ? 0x26000000 : 0x66000000), blurRadius: 18, offset: const Offset(0, 6))],
-          ),
-          child: Padding(padding: const EdgeInsets.all(1), child: body),
-        ),
+        ],
       ),
     );
   }
 
   Widget _content(BuildContext context, Color back) {
     final c = context.c;
-    final player = widget.player;
     final song = player.current?.song;
     if (song == null) return const SizedBox.expand();
     return Row(
@@ -312,7 +298,7 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
             child: Row(
               key: ValueKey(song.id),
               children: [
-                SizedBox.square(dimension: 44, child: Cover(song, radius: 22)),
+                SizedBox.square(dimension: 44, child: cover ? Cover(song, radius: 22) : null),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
