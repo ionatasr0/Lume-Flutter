@@ -303,22 +303,25 @@ class TextAction extends StatelessWidget {
 
 /// Ação principal da tela, na cor de destaque.
 class MainAction extends StatelessWidget {
-  const MainAction(this.text, this.glyph, this.onTap, {super.key});
+  const MainAction(this.text, this.glyph, this.onTap, {super.key, this.label});
 
   final String text;
   final Glyph? glyph;
   final VoidCallback onTap;
 
+  /// O nome completo para o leitor de tela, se o texto for curto demais.
+  final String? label;
+
   @override
   Widget build(BuildContext context) => Tap(
         onTap: onTap,
-        label: text,
+        label: label ?? text,
         color: context.c.accent,
         press: 0.97,
         child: SizedBox(
           height: 44,
           child: Padding(
-            padding: const EdgeInsets.only(left: 14, right: 18),
+            padding: EdgeInsets.only(left: glyph == null ? 18 : 14, right: 18),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

@@ -127,6 +127,9 @@ extension Weight on TextStyle {
   TextStyle weight(int w) => copyWith(fontWeight: FontWeight.values[w ~/ 100 - 1], fontVariations: [FontVariation('wght', w.toDouble())]);
 }
 
+/// O vermelho de apagar.
+const dangerRed = Color(0xFFE5675A);
+
 /// Cantos do app.
 abstract final class Corner {
   static const control = BorderRadius.all(Radius.circular(12));

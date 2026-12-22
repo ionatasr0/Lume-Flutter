@@ -156,5 +156,13 @@ abstract final class Glyphs {
   static const _star = 'M12,3.5 l2.6,5.3 l5.9,0.9 l-4.3,4.1 l1,5.8 L12,16.9 l-5.2,2.7 l1,-5.8 l-4.3,-4.1 l5.9,-0.9 Z';
   static final star = Glyph([_star], width: 1.6);
   static final starFilled = Glyph([], fill: [_star]);
+  static final playlist = Glyph(['M4,6 h12', 'M4,11 h12', 'M4,16 h7', 'O16.5,17.5,2.5', 'M19,17.5 V9.5 l2,-1']);
+  static final upload = Glyph(['M12,15 V4', 'M8,8 l4,-4 l4,4', 'M5,19 h14']);
+  static final download = Glyph(['M12,4 V15', 'M8,11 l4,4 l4,-4', 'M5,19 h14']);
+  static final pencil = Glyph(['M4,20 h4 L19,9 a2.1,2.1 0 0 0 -4,-4 L4,16 Z', 'M13.5,6.5 l4,4']);
+  static final trash = Glyph(['M4,7 h16', 'M9,7 V4.5 h6 V7', 'M6,7 l1,13 h10 l1,-13', 'M10,11 v5', 'M14,11 v5']);
+  static final share = Glyph(['O18,5.5,2.5', 'O6,12,2.5', 'O18,18.5,2.5', 'M8.2,10.8 l7.6,-4.1', 'M8.2,13.2 l7.6,4.1']);
+  static final mic = Glyph(['M9,6 a3,3 0 0 1 6,0 v5 a3,3 0 0 1 -6,0 Z', 'M5.5,11 a6.5,6.5 0 0 0 13,0', 'M12,17.5 V21']);
+  static final chip = Glyph(['M7,7 h10 v10 H7 Z', 'M10,3 v4', 'M14,3 v4', 'M10,17 v4', 'M14,17 v4', 'M3,10 h4', 'M3,14 h4', 'M17,10 h4', 'M17,14 h4'], width: 1.8);
   static final person = Glyph(['O12,8,4', 'M4,21 c1,-5 15,-5 16,0']);
 }

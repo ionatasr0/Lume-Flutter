@@ -104,6 +104,12 @@ class Shelves {
   late final _artists = {for (final a in artists) a.name: a};
   late final _folders = {for (final f in folders) f.path: f};
 
+  late final _songs = {for (final s in songs) s.id: s};
+
+  Song? song(int id) => _songs[id];
+
+  /// As que ainda estão no aparelho, na ordem dada.
+  List<Song> pick(Iterable<int> ids) => [for (final id in ids) ?_songs[id]];
   Album? album(int id) => _albums[id];
   Artist? artist(String name) => _artists[name];
   Folder? folder(String path) => _folders[path];

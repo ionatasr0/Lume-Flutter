@@ -12,6 +12,10 @@ import 'look.dart';
 import 'motion.dart';
 import 'player.dart';
 import 'player_screen.dart';
+import 'playlist_editor.dart';
+import 'playlist_page.dart';
+import 'playlists.dart';
+import 'playlists_tab.dart';
 import 'queue_screen.dart';
 import 'search_screen.dart';
 import 'slide.dart';
@@ -23,12 +27,13 @@ enum LumeTab {
   faixas('Faixas'),
   colecao('Coleção'),
   pastas('Pastas'),
+  playlists('Playlists'),
   labs('Labs');
 
   const LumeTab(this.label);
   final String label;
 
-  Glyph get glyph => switch (this) { faixas => Glyphs.note, colecao => Glyphs.disc, pastas => Glyphs.folder, labs => Glyphs.flask };
+  Glyph get glyph => switch (this) { faixas => Glyphs.note, colecao => Glyphs.disc, pastas => Glyphs.folder, playlists => Glyphs.playlist, labs => Glyphs.flask };
 }
 
 /// O corpo do app: as abas, a barra com o miniplayer e, por cima, o player e a fila.
@@ -125,6 +130,11 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
   void openAlbum(int id) => _reveal('album $id', AlbumPage(player: widget.player, store: widget.store, id: id));
   void openArtist(String name) => _reveal('artista $name', ArtistPage(player: widget.player, store: widget.store, name: name));
   void openFolder(String path) => _reveal('pasta $path', FolderPage(player: widget.player, store: widget.store, path: path));
+
+  void openPlaylist(int id) => _reveal('playlist $id', PlaylistPage(player: widget.player, store: widget.store, id: id));
+  void openSmart(SmartList list) => _reveal('lista ${list.name}', SmartPage(player: widget.player, store: widget.store, list: list));
+  void newPlaylist() => openPage(PlaylistEditor.route, PlaylistEditor(player: widget.player, store: widget.store));
+  void editPlaylist(int id) => openPage(PlaylistEditor.route, PlaylistEditor(player: widget.player, store: widget.store, id: id));
 
   void goTo(LumeTab to) {
     _navigator.currentState?.popUntil((r) => r.isFirst);
@@ -231,6 +241,7 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
           TracksScreen(player: widget.player, store: widget.store),
           CollectionTab(player: widget.player, store: widget.store),
           FoldersTab(player: widget.player, store: widget.store),
+          PlaylistsTab(player: widget.player, store: widget.store),
           LabsScreen(player: widget.player),
         ],
       );

@@ -11,9 +11,12 @@ import 'lyrics_panel.dart';
 import 'menu.dart';
 import 'motion.dart';
 import 'player.dart';
+import 'playlist_dialogs.dart';
 import 'shell.dart';
 import 'slide.dart';
 import 'song.dart';
+import 'song_info.dart';
+import 'sound_path.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -319,7 +322,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           _TimerMenu(player: widget.player),
-          if (song != null) ...[const MenuDivider(), ...placeItems(context, shell, song)],
+          if (song != null) ...[
+            const MenuDivider(),
+            MenuItem('Adicionar à playlist', Glyphs.plus, () {
+              Navigator.pop(context);
+              pickPlaylist(shell, song);
+            }),
+            MenuItem('Informações da música', Glyphs.info, () {
+              Navigator.pop(context);
+              showSongInfo(shell, song);
+            }),
+            ...placeItems(context, shell, song),
+          ],
         ],
       ),
     );
@@ -462,7 +476,10 @@ class SoundLine extends StatelessWidget {
               final room = box.maxWidth - 2 * 10 - 2 * (16 + 7) - 25 - (bitPerfect ? width('Bit perfect') + 7 : 0);
               final text = width(name) + width(full) < room ? full : shortFileLine(song, file);
               painter.dispose();
-              return Padding(
+              return Tap(
+                onTap: () => showSoundPath(Shell.of(context), player, song),
+                label: 'Caminho do som: $name, $full',
+                child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -476,6 +493,7 @@ class SoundLine extends StatelessWidget {
                     if (bitPerfect) Padding(padding: const EdgeInsets.only(right: 7), child: Text('Bit perfect', style: style.copyWith(color: c.accent))),
                     Text(text, maxLines: 1, style: style),
                   ],
+                ),
                 ),
               );
             },

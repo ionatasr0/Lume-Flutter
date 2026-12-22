@@ -33,7 +33,7 @@ class AlbumPage extends StatelessWidget {
         listenable: store,
         builder: (context, _) {
           final album = store.shelves.album(id);
-          if (album == null) return const _Missing();
+          if (album == null) return const MissingPage();
           void toArtist() => Shell.of(context).openArtist(album.artist);
           final formats = {for (final s in album.songs) if (s.format.isNotEmpty) s.format};
           return CollectionPage(
@@ -68,7 +68,7 @@ class ArtistPage extends StatelessWidget {
         listenable: store,
         builder: (context, _) {
           final artist = store.shelves.artist(name);
-          if (artist == null) return const _Missing();
+          if (artist == null) return const MissingPage();
           return CollectionPage(
             player: player,
             title: artist.name,
@@ -101,7 +101,7 @@ class _FolderPageState extends State<FolderPage> {
         listenable: Listenable.merge([widget.store, widget.player.starred, Look.now]),
         builder: (context, _) {
           final folder = widget.store.shelves.folder(widget.path);
-          if (folder == null) return const _Missing();
+          if (folder == null) return const MissingPage();
           final order = Look.now.folderOrder(widget.path);
           if (_madeFrom != (folder, order)) {
             _madeFrom = (folder, order);
@@ -128,8 +128,8 @@ class _FolderPageState extends State<FolderPage> {
       );
 }
 
-class _Missing extends StatelessWidget {
-  const _Missing();
+class MissingPage extends StatelessWidget {
+  const MissingPage({super.key});
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -143,9 +143,7 @@ class _Missing extends StatelessWidget {
       );
 }
 
-typedef PageAction = (String label, Glyph glyph, VoidCallback run);
-
-/// Álbum, artista ou pasta: a capa ocupa o topo e se dissolve num fundo feito dela mesma, desfocado.
+/// Álbum, artista, pasta ou playlist: a capa ocupa o topo e se dissolve num fundo feito dela mesma, desfocado.
 class CollectionPage extends StatefulWidget {
   const CollectionPage({
     super.key,
@@ -162,6 +160,9 @@ class CollectionPage extends StatefulWidget {
     this.mosaic = false,
     this.grid = false,
     this.order,
+    this.coverFile,
+    this.empty = 'Nada aqui ainda.',
+    this.extra,
   });
 
   final LumePlayer player;
@@ -185,6 +186,15 @@ class CollectionPage extends StatefulWidget {
 
   /// "Ordenar", dentro do menu ⋯.
   final Widget? order;
+
+  /// A foto escolhida para a playlist.
+  final String? coverFile;
+
+  /// O que dizer sem nenhuma música.
+  final String empty;
+
+  /// O que entra a mais no menu de cada música.
+  final List<PageAction> Function(Song)? extra;
 
   @override
   State<CollectionPage> createState() => _CollectionPageState();
@@ -286,7 +296,10 @@ class _CollectionPageState extends State<CollectionPage> with SingleTickerProvid
                 physics: physics,
                 slivers: [
                   SliverToBoxAdapter(child: _hero(context)),
-                  SliverToBoxAdapter(child: _actions(c)),
+                  if (songs.isEmpty)
+                    SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(32), child: Text(widget.empty, textAlign: TextAlign.center, style: c.small)))
+                  else
+                    SliverToBoxAdapter(child: _actions(c)),
                   if (widget.albums.length > 1)
                     SliverToBoxAdapter(
                       child: Column(
@@ -298,7 +311,7 @@ class _CollectionPageState extends State<CollectionPage> with SingleTickerProvid
                         ],
                       ),
                     ),
-                  if (shown.isEmpty)
+                  if (shown.isEmpty && songs.isNotEmpty)
                     SliverToBoxAdapter(
                       child: Padding(padding: const EdgeInsets.all(32), child: Text('Nada com “${_query.trim()}” aqui.', textAlign: TextAlign.center, style: c.small)),
                     ),
@@ -330,8 +343,8 @@ class _CollectionPageState extends State<CollectionPage> with SingleTickerProvid
               dimension: side,
               child: ArtFader(
                 song: widget.face,
-                token: widget.mosaic ? widget.songs : null,
-                load: (song) => Artwork.hero(song, mix: widget.mosaic ? widget.songs : null),
+                token: widget.coverFile ?? (widget.mosaic ? widget.songs : null),
+                load: (song) => Artwork.hero(song, mix: widget.mosaic ? widget.songs : null, file: widget.coverFile),
                 duration: const Duration(milliseconds: 420),
                 appear: true,
               ),
@@ -424,6 +437,7 @@ class _CollectionPageState extends State<CollectionPage> with SingleTickerProvid
             song: song,
             number: widget.numbered ? (song.track > 0 ? song.track : i + 1) : null,
             onTap: () => play(i),
+            extra: widget.extra,
           );
           return at < 14 ? enter(at, row) : row;
         },
@@ -440,7 +454,7 @@ class _CollectionPageState extends State<CollectionPage> with SingleTickerProvid
           mainAxisExtent: width + SongTile.textHeight(context, small: columns == 4),
         ),
         itemCount: shown.length,
-        itemBuilder: (context, at) => SongTile(player: widget.player, song: songs[shown[at]], small: columns == 4, onTap: () => play(shown[at])),
+        itemBuilder: (context, at) => SongTile(player: widget.player, song: songs[shown[at]], small: columns == 4, onTap: () => play(shown[at]), extra: widget.extra),
       ),
     );
   }
@@ -505,7 +519,7 @@ class _CollectionPageState extends State<CollectionPage> with SingleTickerProvid
           children: [
             // A lupa busca em tudo; aqui, só nesta coleção.
             for (final (label, glyph, run) in [if (widget.songs.length > 1) ('Pesquisar aqui', Glyphs.search, _search), ...widget.menu])
-              MenuItem(label, glyph, () {
+              MenuItem(label, glyph, danger: label.startsWith('Apagar'), () {
                 Navigator.pop(context);
                 run();
               }),

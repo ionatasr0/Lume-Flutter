@@ -58,26 +58,26 @@ object Shelves {
      * Quatro capas diferentes entre as primeiras 24 músicas, em 2×2; com menos de quatro, a primeira
      * que houver. A mesma escolha do ArtCache do Lume.
      */
-    fun mosaic(context: Context, ids: LongArray): Bitmap? {
+    fun mosaic(context: Context, ids: LongArray, half: Int = HALF): Bitmap? {
         val covers = ArrayList<Bitmap>(4)
         var first = 0L
         for (id in ids.take(24)) {
-            val art = ArtSource.decode(context, id, HALF) ?: continue
+            val art = ArtSource.decode(context, id, half) ?: continue
             if (first == 0L) first = id
             if (covers.none { it.sameAs(art) }) covers += art
             if (covers.size == 4) break
         }
-        if (covers.size < 4) return if (first == 0L) null else ArtSource.decode(context, first, HALF * 2)
-        val out = Bitmap.createBitmap(HALF * 2, HALF * 2, Bitmap.Config.ARGB_8888)
+        if (covers.size < 4) return if (first == 0L) null else ArtSource.decode(context, first, half * 2)
+        val out = Bitmap.createBitmap(half * 2, half * 2, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         covers.forEachIndexed { i, b ->
             val side = minOf(b.width, b.height)
             val x = (b.width - side) / 2
             val y = (b.height - side) / 2
-            val left = (i % 2) * HALF
-            val top = (i / 2) * HALF
-            canvas.drawBitmap(b, Rect(x, y, x + side, y + side), Rect(left, top, left + HALF, top + HALF), paint)
+            val left = (i % 2) * half
+            val top = (i / 2) * half
+            canvas.drawBitmap(b, Rect(x, y, x + side, y + side), Rect(left, top, left + half, top + half), paint)
         }
         return out
     }

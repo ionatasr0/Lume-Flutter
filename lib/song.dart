@@ -83,34 +83,62 @@ String clock(Duration d) {
 /// O que o motor contou do arquivo que está aberto.
 typedef Heard = ({String codec, int bits, int rate});
 
-/// O arquivo numa frase: "FLAC, 16 bits, 44,1 kHz". Só diz o que se sabe: sem [heard] (o motor
-/// ainda não abriu a faixa) não há números.
-String fileLine(Song song, Heard? heard) {
-  if (heard == null || heard.rate <= 0) {
-    final label = song.shownFormat.isEmpty ? 'Áudio' : song.shownFormat;
-    if (song.m4a) return label;
-    if (song.lossless) return '$label, sem perdas';
-    return const {'MP3', 'AAC', 'OGG', 'WMA', 'OPUS'}.contains(song.format) ? '$label, com compressão' : label;
+/// O arquivo em palavras. Só diz o que se sabe: campo nulo é o que ninguém confirmou.
+class SoundFile {
+  const SoundFile._(this.label, this.numbers, this.lossless, this.codec, this.bits, this.rate);
+
+  /// Sem [heard] (o motor ainda não abriu a faixa) não há números.
+  factory SoundFile(Song song, Heard? heard) {
+    if (heard == null || heard.rate <= 0) {
+      final label = song.shownFormat.isEmpty ? 'Áudio' : song.shownFormat;
+      final lossless = song.m4a
+          ? null
+          : song.lossless
+              ? true
+              : const {'MP3', 'AAC', 'OGG', 'WMA', 'OPUS'}.contains(song.format)
+                  ? false
+                  : null;
+      return SoundFile._(label, null, lossless, null, 0, 0);
+    }
+    final (:codec, :bits, :rate) = heard;
+    final lossless = switch (codec) {
+      'FLAC' || 'ALAC' || 'APE' || 'WMA Lossless' || 'WAV float' => true,
+      // WAV de 8 bits pode ser de telefonia, comprimido: o motor não diz qual é.
+      'WAV' => bits > 8 ? true : null,
+      _ => false,
+    };
+    // No Opus (sempre 48 kHz) e no HE-AAC (o motor abre só a metade) a taxa não é a do arquivo.
+    final rateKnown = codec != 'Opus' && codec != 'HE-AAC' && !(codec == 'AAC' && rate <= 24000);
+    final label = switch (codec) {
+      'WAV float' => 'WAV',
+      'Vorbis' => 'OGG',
+      _ when codec.startsWith('MP3') => 'MP3',
+      _ when codec.startsWith('WMA v') => 'WMA',
+      _ => codec,
+    };
+    final numbers = [if (lossless != false && bits > 0) '$bits bits', if (rateKnown) khz(rate)];
+    return SoundFile._(label, numbers.isEmpty ? null : numbers.join(', '), lossless, codec, bits, rate);
   }
-  final (:codec, :bits, :rate) = heard;
-  final lossless = switch (codec) {
-    'FLAC' || 'ALAC' || 'APE' || 'WMA Lossless' || 'WAV float' => true,
-    // WAV de 8 bits pode ser de telefonia, comprimido: o motor não diz qual é.
-    'WAV' => bits > 8 ? true : null,
-    _ => false,
-  };
-  // No Opus (sempre 48 kHz) e no HE-AAC (o motor abre só a metade) a taxa não é a do arquivo.
-  final rateKnown = codec != 'Opus' && codec != 'HE-AAC' && !(codec == 'AAC' && rate <= 24000);
-  final label = switch (codec) {
-    'WAV float' => 'WAV',
-    'Vorbis' => 'OGG',
-    _ when codec.startsWith('MP3') => 'MP3',
-    _ when codec.startsWith('WMA v') => 'WMA',
-    _ => codec,
-  };
-  final numbers = [if (lossless != false && bits > 0) '$bits bits', if (rateKnown) khz(rate)];
-  return [label, if (numbers.isNotEmpty) ...numbers else if (lossless != null) lossless ? 'sem perdas' : 'com compressão'].join(', ');
+
+  final String label;
+
+  /// "16 bits, 44,1 kHz" ou "44,1 kHz".
+  final String? numbers;
+  final bool? lossless;
+
+  /// O nome que o motor deu; nulo antes de ele abrir a faixa.
+  final String? codec;
+  final int bits;
+  final int rate;
+
+  /// Até 24 bits inteiros (ou 32 em float) passam pelo motor sem arredondar.
+  bool get exact => lossless == true && codec != null && ((bits >= 1 && bits <= 24) || (codec == 'WAV float' && bits == 32));
+
+  /// O arquivo numa frase: "FLAC, 16 bits, 44,1 kHz".
+  String get line => [label, ?(numbers ?? switch (lossless) { true => 'sem perdas', false => 'com compressão', null => null })].join(', ');
 }
+
+String fileLine(Song song, Heard? heard) => SoundFile(song, heard).line;
 
 /// "44,1 kHz".
 String khz(int rate) {

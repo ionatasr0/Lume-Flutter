@@ -16,7 +16,10 @@ import 'package:lume_mini/lyrics.dart';
 import 'package:lume_mini/main.dart';
 import 'package:lume_mini/player.dart';
 import 'package:lume_mini/player_screen.dart';
+import 'package:lume_mini/playlist_editor.dart';
+import 'package:lume_mini/playlists.dart';
 import 'package:lume_mini/shell.dart';
+import 'package:lume_mini/song_drawer.dart';
 import 'package:lume_mini/song_store.dart';
 import 'package:lume_mini/theme.dart';
 
@@ -146,6 +149,7 @@ void main() {
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late LumePlayer player;
   var answer = _answer(null);
+  var adjustments = <String>[];
   late Map<(int, int), Uint8List> art;
   final playing = <Object?, Object?>{
     'ids': Int64List.fromList([for (var i = 1; i <= 24; i++) i]),
@@ -226,6 +230,12 @@ void main() {
           return 'REGISTRO';
         case 'mosaic':
           return art[(1, 1024)];
+        case 'fileDetails':
+          return <String, Object?>{'bytes': 31457280, 'file': '01 - Noite adentro.flac', 'path': '/storage/emulated/0/Music/Marés/01 - Noite adentro.flac', 'folder': '/storage/emulated/0/Music', 'mime': 'audio/flac', 'rate': 44100, 'bits': 16, 'channels': 2, 'kbps': 912, 'plays': 3};
+        case 'soundPath':
+          return <String, Object?>{'adjustments': adjustments, 'bitPerfectWanted': false, 'sdk': 34, 'channels': args!['deep'] == true ? 2 : null};
+        case 'share':
+          sent.add(call);
         case 'folderInfo':
           return <String, int>{'total': 128 << 30, 'free': 41 << 30, 'plays': 87};
         case 'setFolderOrder':
@@ -269,6 +279,49 @@ void main() {
               {'name': 'Sony WF-1000XM4', 'type': 'in', 'source': 'crinacle'},
               {'name': 'HUAWEI FreeBuds 4i', 'type': 'in', 'source': 'Rtings'},
             ];
+    });
+    // Como o Kotlin: guarda e devolve tudo como ficou.
+    adjustments = [];
+    var lists = <Map<String, Object?>>[
+      {'id': 71, 'name': 'Estrada', 'ids': Int64List.fromList([1, 3, 5, 7, 9]), 'missing': 0, 'cover': null},
+      {'id': 72, 'name': 'Domingo de chuva', 'ids': Int64List.fromList([2, 999, 4]), 'missing': 2, 'cover': null},
+    ];
+    final stars = <int>{71};
+    Map<String, Object?> all() => {'playlists': [for (final p in lists) {...p}], 'starred': Int64List.fromList(stars.toList())};
+    Playlists.receive(all());
+    Playlists.receive({'top': Int64List.fromList([2, 1, 4]), 'recent': Int64List.fromList([1, 2, 3, 4, 5])});
+    messenger.setMockMethodCallHandler(const MethodChannel('lume/playlists'), (call) async {
+      sent.add(call);
+      final a = (call.arguments as Map?)?.cast<String, Object?>() ?? {};
+      final at = lists.indexWhere((p) => p['id'] == a['id']);
+      List<int> ids() => at < 0 ? const [] : lists[at]['ids']! as List<int>;
+      switch (call.method) {
+        case 'save':
+          final id = a['id'] ?? 90 + lists.length;
+          final name = (a['name']! as String).trim();
+          final now = {'id': id, 'name': name.isEmpty ? 'Nova playlist' : name, 'ids': a['ids'], 'missing': 0, 'cover': a['cover']};
+          at < 0 ? lists.add(now) : lists[at] = now;
+          return {...all(), 'saved': id};
+        case 'add':
+          lists[at]['ids'] = Int64List.fromList([...ids(), ...a['ids']! as List<int>]);
+        case 'remove':
+          lists[at]['ids'] = Int64List.fromList([for (final i in ids()) if (!(a['ids']! as List<int>).contains(i)) i]);
+        case 'rename':
+          lists[at]['name'] = a['name'];
+        case 'delete':
+          lists = [for (final p in lists) if (p['id'] != a['id']) p];
+        case 'star':
+          stars.contains(a['id']) ? stars.remove(a['id']) : stars.add(a['id']! as int);
+        case 'restore':
+          lists.add({'id': 80, 'name': 'Festa', 'ids': Int64List.fromList([1, 2, 3]), 'missing': 2, 'cover': null});
+        case 'load':
+          return {'name': 'Festa', 'found': 3, 'missing': 2, 'names': ['Tamborim · Samba da laje', 'Marés · Onda curta']};
+        case 'export':
+          return true;
+        case 'pickCover' || 'dropCover':
+          return null;
+      }
+      return all();
     });
     Look.now
       ..theme = LumeTheme.preto
@@ -1014,5 +1067,350 @@ void main() {
     expect(shell(tester).tab.value, LumeTab.labs);
     expect(find.byType(EqBands), findsOneWidget);
     await shot(tester, '83-labs-claro-grande');
+  });
+
+  Future<void> toPlaylists(WidgetTester tester) async {
+    shell(tester).goTo(LumeTab.playlists);
+    await settle(tester);
+  }
+
+  DrawerMotion drawer(WidgetTester tester) => tester.widget<SongDrawer>(find.byType(SongDrawer)).motion;
+  Set<int> chosen(WidgetTester tester) => tester.widget<SongDrawer>(find.byType(SongDrawer)).chosen;
+  Finder inDrawer(Finder f) => find.descendant(of: find.byType(SongDrawer), matching: f);
+  List<int> idsOf(int id) => Playlists.find(id)!.ids;
+
+  /// Arrasta aos poucos, como um dedo, e deixa as animações andarem no caminho.
+  Future<void> carry(WidgetTester tester, Offset from, List<Offset> stops, {bool hold = true}) async {
+    final hand = await tester.startGesture(from);
+    if (hold) await tester.pump(const Duration(milliseconds: 600));
+    var at = from;
+    for (final stop in stops) {
+      for (var i = 1; i <= 10; i++) {
+        await hand.moveTo(Offset.lerp(at, stop, i / 10)!);
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      at = stop;
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    await hand.up();
+    await settle(tester);
+  }
+
+  testWidgets('aba Playlists, página, remover com volta e apagar', (tester) async {
+    await open(tester);
+    await toPlaylists(tester);
+    expect(find.text('Suas playlists'), findsOneWidget);
+    expect(find.text('2 ausentes'), findsOneWidget);
+    await shot(tester, '85-playlists');
+    await tester.tap(find.text('Mais tocadas'));
+    await settle(tester);
+    expect(find.text('Playlist automática'), findsOneWidget);
+    await shot(tester, '86-mais-tocadas');
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    await tester.tap(find.text('Favoritas'));
+    await settle(tester);
+    expect(find.textContaining('Toque no coração'), findsOneWidget);
+    await shot(tester, '87-favoritas-vazia');
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    await tester.tap(find.text('Estrada'));
+    await settle(tester);
+    await shot(tester, '88-playlist');
+    await tester.scrollUntilVisible(find.text('Canção do asfalto').last, 200, scrollable: find.byType(Scrollable).last);
+    await settle(tester);
+    await tester.longPress(find.text('Canção do asfalto').last);
+    await settle(tester);
+    await shot(tester, '89-playlist-menu-faixa');
+    await tester.tap(find.text('Remover da playlist'));
+    await settle(tester);
+    expect(idsOf(71), [1, 5, 7, 9]);
+    await tester.tap(find.text('Desfazer'));
+    await settle(tester);
+    expect(idsOf(71), [1, 3, 5, 7, 9]);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    await tester.tap(find.text('Estrada'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Mais opções').last);
+    await settle(tester);
+    await shot(tester, '90-playlist-menu');
+    await tester.tap(find.text('Apagar playlist'));
+    await settle(tester);
+    await shot(tester, '91-playlist-apagar');
+    await tester.tap(find.text('Apagar'));
+    await settle(tester);
+    expect(Playlists.find(71), isNull);
+    expect(find.text('Suas playlists'), findsOneWidget);
+  });
+
+  testWidgets('a gaveta sobe, desce, para no meio e desce pela lista', (tester) async {
+    await open(tester);
+    await toPlaylists(tester);
+    await tester.tap(find.text('Nova'));
+    await settle(tester);
+    expect(drawer(tester).stop, DrawerStop.half);
+    await shot(tester, '92-criar');
+    final half = drawer(tester).now;
+    final head = tester.getCenter(find.text('Adicionar músicas'));
+
+    // Cola no dedo.
+    final hand = await tester.startGesture(head);
+    await hand.moveBy(const Offset(0, -30));
+    await tester.pump();
+    final at = drawer(tester).now;
+    await hand.moveBy(const Offset(0, -100));
+    await tester.pump();
+    expect(drawer(tester).now, closeTo(at + 100, 0.5));
+    await hand.moveBy(const Offset(0, -150));
+    await tester.pump(const Duration(milliseconds: 200));
+    await hand.up();
+    await settle(tester);
+    expect(drawer(tester).stop, DrawerStop.full);
+    await shot(tester, '93-gaveta-cheia');
+
+    // Rolar a lista rola a lista.
+    final list = tester.getCenter(find.byType(SongDrawer)) + const Offset(0, 40);
+    await tester.timedDragFrom(list, const Offset(0, -300), const Duration(milliseconds: 300));
+    await settle(tester);
+    expect(drawer(tester).stop, DrawerStop.full);
+    // De volta ao alto e além: a lista chega ao fim e a gaveta desce no mesmo gesto.
+    await tester.timedDragFrom(list, const Offset(0, 1200), const Duration(milliseconds: 1600));
+    await settle(tester);
+    await tester.timedDragFrom(list, const Offset(0, 330), const Duration(milliseconds: 1200));
+    await settle(tester);
+    expect(drawer(tester).stop, isNot(DrawerStop.full));
+
+    await tester.tap(find.text('Adicionar músicas'));
+    await settle(tester);
+    if (drawer(tester).stop == DrawerStop.half) {
+      await tester.tap(find.text('Adicionar músicas'));
+      await settle(tester);
+    }
+    expect(drawer(tester).stop, DrawerStop.closed);
+    await shot(tester, '94-gaveta-fechada');
+    await tester.fling(find.text('Adicionar músicas'), const Offset(0, -120), 1500);
+    await settle(tester);
+    expect(drawer(tester).stop, isNot(DrawerStop.closed));
+    drawer(tester).settle(DrawerStop.half);
+    await tester.pump();
+    expect(drawer(tester).now, half);
+  });
+
+  testWidgets('criar uma playlist: tocar, abrir um álbum, buscar e salvar', (tester) async {
+    await open(tester);
+    await toPlaylists(tester);
+    await tester.tap(find.text('Nova'));
+    await settle(tester);
+    await tester.tap(inDrawer(find.text('Vidro')).first);
+    await tester.tap(inDrawer(find.text('Noite adentro')).first);
+    await settle(tester);
+    expect(chosen(tester), {2, 1});
+    await shot(tester, '95-gaveta-escolhidas');
+    await tester.tap(inDrawer(find.text('Álbuns')));
+    await settle(tester);
+    await tester.enterText(inDrawer(find.byType(TextField)), 'ao vivo');
+    await settle(tester);
+    expect(drawer(tester).stop, DrawerStop.full);
+    await shot(tester, '96-gaveta-albuns');
+    expect(inDrawer(find.text('1 de 4')), findsOneWidget);
+    // Tocar no álbum abre; o marcador põe todas.
+    await tester.tap(inDrawer(find.text('Marés ao vivo')));
+    await settle(tester);
+    await shot(tester, '97-gaveta-dentro');
+    await tester.tap(inDrawer(find.text('Pôr todas')));
+    await settle(tester);
+    expect(chosen(tester), {2, 1, 4, 9, 11});
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(inDrawer(find.text('4 de 4')).evaluate().isNotEmpty || inDrawer(find.text('Marés ao vivo')).evaluate().isNotEmpty, isTrue);
+    await tester.tap(find.bySemanticsLabel('Tirar todas de Marés ao vivo'));
+    await settle(tester);
+    expect(chosen(tester), {2});
+    await tester.tap(find.text('Desfazer'));
+    await settle(tester);
+    expect(chosen(tester), {2, 1, 4, 9, 11});
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(drawer(tester).stop, DrawerStop.half);
+    // Sair com coisa mudada pergunta antes.
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text('Sair sem salvar?'), findsOneWidget);
+    await shot(tester, '98-sair-sem-salvar');
+    await tester.tap(find.text('Continuar editando'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).first, 'Viagem');
+    await tester.tap(find.text('Criar'));
+    await settle(tester);
+    expect(find.byType(PlaylistEditor), findsNothing);
+    final made = Playlists.all.value.last;
+    expect(made.name, 'Viagem');
+    expect(made.ids, [2, 1, 4, 9, 11]);
+    await shot(tester, '99-criada');
+  });
+
+  testWidgets('arrastar: da gaveta para o lugar certo, mudar a ordem e tirar', (tester) async {
+    await open(tester);
+    shell(tester).editPlaylist(71);
+    await settle(tester);
+    await shot(tester, '100-editar');
+    Offset row(String title) => tester.getCenter(find.text(title).first);
+
+    // A alça leva a primeira para baixo da terceira.
+    final first = row('Noite adentro');
+    final third = row('Um título comprido demais para caber numa linha só da tela');
+    await carry(tester, Offset(34, first.dy), [Offset(34, third.dy + 6)], hold: false);
+    List<int> order() {
+      tester.widget<SongDrawer>(find.byType(SongDrawer));
+      return [...chosen(tester)];
+    }
+
+    expect(order(), [3, 5, 1, 7, 9]);
+
+    // Segurar na linha e soltar na gaveta tira; dá para voltar atrás.
+    final low = tester.getCenter(find.text('Adicionar músicas'));
+    await carry(tester, row('Canção do asfalto'), [low]);
+    expect(order(), [5, 1, 7, 9]);
+    await tester.tap(find.text('Desfazer'));
+    await settle(tester);
+    expect(order(), [3, 5, 1, 7, 9]);
+
+    // Da gaveta: ela sai da frente e volta.
+    drawer(tester).settle(DrawerStop.half);
+    await settle(tester);
+    final from = tester.getCenter(inDrawer(find.text('Vidro')).first);
+    final hand = await tester.startGesture(from);
+    await tester.pump(const Duration(milliseconds: 600));
+    for (var i = 1; i <= 12; i++) {
+      await hand.moveTo(Offset.lerp(from, first, i / 12)!);
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(drawer(tester).stop, DrawerStop.closed);
+    await shot(tester, '101-arrastando');
+    await hand.up();
+    await settle(tester);
+    expect(order(), [2, 3, 5, 1, 7, 9]);
+    expect(drawer(tester).stop, DrawerStop.half);
+    drawer(tester).settle(DrawerStop.closed);
+
+    // O mesmo em 4×4, e sem salvar nada muda.
+    await tester.tap(find.bySemanticsLabel('Ver a playlist em 4 por linha'));
+    await settle(tester);
+    await shot(tester, '102-editar-grade');
+    final grid = find.descendant(of: find.byType(PlaylistEditor), matching: find.text('Vidro')).first;
+    final to = find.descendant(of: find.byType(PlaylistEditor), matching: find.text('Noite adentro')).first;
+    await carry(tester, tester.getCenter(grid) - const Offset(0, 40), [tester.getCenter(to) - const Offset(0, 40)]);
+    expect(order(), [3, 5, 1, 2, 7, 9]);
+    expect(idsOf(71), [1, 3, 5, 7, 9]);
+    await tester.tap(find.text('Salvar'));
+    await settle(tester);
+    expect(idsOf(71), [3, 5, 1, 2, 7, 9]);
+  });
+
+  testWidgets('salvar não perde as músicas que não estão no aparelho', (tester) async {
+    await open(tester);
+    shell(tester).editPlaylist(72);
+    await settle(tester);
+    await tester.tap(find.text('Inverter'));
+    await tester.pump();
+    await tester.tap(find.text('Salvar'));
+    await settle(tester);
+    expect(idsOf(72), [4, 2, 999]);
+  });
+
+  testWidgets('adicionar pelo menu, criar pelo menu e carregar de um arquivo', (tester) async {
+    await open(tester);
+    await tester.longPress(find.text('Vidro').first);
+    await settle(tester);
+    await tester.tap(find.text('Adicionar à playlist'));
+    await settle(tester);
+    await shot(tester, '103-adicionar');
+    await tester.tap(find.text('Estrada'));
+    await settle(tester);
+    expect(idsOf(71), [1, 3, 5, 7, 9, 2]);
+    expect(find.text('Adicionada a “Estrada”.'), findsOneWidget);
+    await tester.longPress(find.text('Vidro').first);
+    await settle(tester);
+    await tester.tap(find.text('Adicionar à playlist'));
+    await settle(tester);
+    expect(find.text('já está'), findsNWidgets(2));
+    await tester.tap(find.text('Nova playlist'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), 'Manhã');
+    await tester.tap(find.text('Criar'));
+    await settle(tester);
+    expect(Playlists.all.value.last.ids, [2]);
+    await toPlaylists(tester);
+    await tester.tap(find.bySemanticsLabel('Carregar playlist de um arquivo'));
+    await settle(tester);
+    await shot(tester, '104-carregar');
+    await tester.tap(find.text('Restaurar playlist'));
+    await settle(tester);
+    expect(find.text('Festa'), findsOneWidget);
+  });
+
+  testWidgets('informações da música e caminho do som', (tester) async {
+    await open(tester);
+    shell(tester).openPlayer();
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel(RegExp('^Caminho do som')));
+    await settle(tester);
+    expect(find.text('Motor Lume'), findsOneWidget);
+    await shot(tester, '105-caminho');
+    await tester.tap(find.bySemanticsLabel('Fechar').last);
+    await settle(tester);
+    adjustments = ['Equalizador', 'Eco'];
+    await tester.tap(find.bySemanticsLabel(RegExp('^Caminho do som')));
+    await settle(tester);
+    expect(find.text('Seus ajustes mudam o som'), findsOneWidget);
+    expect(find.text('2 ligados'), findsOneWidget);
+    await tester.tap(find.text('Abrir o Labs'));
+    await settle(tester);
+    expect(shell(tester).tab.value, LumeTab.labs);
+    shell(tester).goTo(LumeTab.faixas);
+    await settle(tester);
+    await tester.longPress(find.text('Canção do asfalto').first);
+    await settle(tester);
+    await tester.tap(find.text('Informações'));
+    await settle(tester);
+    expect(find.text('30,0 MB'), findsOneWidget);
+    expect(find.text('Sem perdas'), findsOneWidget);
+    await shot(tester, '106-info');
+    await tester.tap(find.text('Mais detalhes'));
+    await settle(tester);
+    await shot(tester, '107-info-mais');
+    await tester.ensureVisible(find.text('Tocar a seguir'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Compartilhar'));
+    expect(sent.last.method, 'share');
+  });
+
+  testWidgets('playlists e informações em letra grande, tema claro', (tester) async {
+    await open(tester);
+    Look.now.change(theme: LumeTheme.claro);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await toPlaylists(tester);
+    await shot(tester, '108-playlists-claro');
+    shell(tester).editPlaylist(71);
+    await settle(tester);
+    drawer(tester).settle(DrawerStop.half);
+    await settle(tester);
+    await shot(tester, '109-editar-claro');
+    await tester.tap(find.bySemanticsLabel('Ver a gaveta em 4 por linha'));
+    await settle(tester);
+    await shot(tester, '110-editar-claro-grade');
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byType(PlaylistEditor), findsNothing);
+    shell(tester).goTo(LumeTab.faixas);
+    await settle(tester);
+    await tester.longPress(find.text('Vidro').first);
+    await settle(tester);
+    await tester.tap(find.text('Informações'));
+    await settle(tester);
+    await shot(tester, '111-info-claro');
   });
 }

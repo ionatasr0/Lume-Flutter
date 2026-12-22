@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 
+import 'dialogs.dart';
 import 'icons.dart';
 import 'labs.dart';
 import 'labs_widgets.dart';
@@ -348,10 +349,10 @@ class _SavedEqActionsState extends State<SavedEqActions> {
     });
   }
 
-  Future<String?> _ask(String title, String confirm, String initial, {required String? Function(String) problem, String? Function(String)? note}) => showDialog<String>(
-        context: context,
-        builder: (context) => _NameDialog(title: title, confirm: confirm, initial: initial, problem: problem, note: note),
-      );
+  Future<String?> _ask(String title, String confirm, String initial, {required String? Function(String) problem, String? Function(String)? note}) async {
+    final name = await askName(context, title, confirm: confirm, initial: initial, problem: problem, note: note, most: EqLibrary.maxName);
+    return name == null ? null : EqLibrary.clean(name);
+  }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -376,68 +377,4 @@ class _SavedEqActionsState extends State<SavedEqActions> {
           );
         }),
       );
-}
-
-class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.title, required this.confirm, required this.initial, required this.problem, this.note});
-
-  final String title;
-  final String confirm;
-  final String initial;
-  final String? Function(String name) problem;
-  final String? Function(String name)? note;
-
-  @override
-  State<_NameDialog> createState() => _NameDialogState();
-}
-
-class _NameDialogState extends State<_NameDialog> {
-  late final _name = TextEditingController(text: widget.initial)..selection = TextSelection(baseOffset: 0, extentOffset: widget.initial.length);
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return ListenableBuilder(
-      listenable: _name,
-      builder: (context, _) {
-        final problem = widget.problem(_name.text);
-        final text = _name.text.trim().isEmpty ? null : problem ?? widget.note?.call(_name.text);
-        final done = problem == null ? () => Navigator.pop(context, EqLibrary.clean(_name.text)) : null;
-        return AlertDialog(
-          backgroundColor: c.light ? c.surface : c.surface2,
-          shape: const RoundedRectangleBorder(borderRadius: Corner.card),
-          title: Text(widget.title, style: c.cardTitle),
-          content: TextField(
-            controller: _name,
-            autofocus: true,
-            maxLength: EqLibrary.maxName,
-            onSubmitted: (_) => done?.call(),
-            style: c.body,
-            cursorColor: c.accentOnBg,
-            decoration: InputDecoration(
-              counterText: '',
-              hintText: 'Nome',
-              hintStyle: c.body.copyWith(color: c.faint),
-              filled: true,
-              fillColor: c.light ? c.surface2 : c.surface3,
-              border: const OutlineInputBorder(borderRadius: Corner.control, borderSide: BorderSide.none),
-              helperText: text,
-              helperMaxLines: 3,
-              helperStyle: c.tiny.copyWith(color: problem == null ? c.muted : const Color(0xFFE05A5A)),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancelar', style: c.button.copyWith(color: c.soft))),
-            TextButton(onPressed: done, child: Text(widget.confirm, style: c.button.copyWith(color: done == null ? c.muted : c.accentOnBg))),
-          ],
-        );
-      },
-    );
-  }
 }

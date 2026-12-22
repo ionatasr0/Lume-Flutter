@@ -24,6 +24,33 @@ class Library {
       .invokeMethod<Uint8List>('mosaic', {'ids': Int64List.fromList([for (final s in songs.take(24)) s.id])})
       .catchError((Object _) => null);
 
+  /// A capa em mosaico das listas, pequena. As últimas ficam na memória e todas em disco.
+  static Future<Uint8List?> smallMosaic(List<Song> songs) {
+    final key = mosaicKey(songs);
+    final ready = _mosaics.remove(key) ??
+        _channel
+            .invokeMethod<Uint8List>('mosaic', {'ids': Int64List.fromList([for (final s in songs.take(24)) s.id]), 'px': 264, 'key': key})
+            .catchError((Object _) => null);
+    _mosaics[key] = ready;
+    if (_mosaics.length > 60) _mosaics.remove(_mosaics.keys.first);
+    return ready;
+  }
+
+  /// Muda se mudarem as primeiras músicas ou a capa de alguma delas.
+  static String mosaicKey(List<Song> songs) => songs.take(24).map((s) => '${s.id}.${s.modified}').join(',');
+  static final _mosaics = <String, Future<Uint8List?>>{};
+  static void forgetMosaics() => _mosaics.clear();
+
+  /// O que só o arquivo responde: tamanho, taxa, bits, canais, onde está.
+  static Future<Map<String, Object?>?> fileDetails(Song song) =>
+      _channel.invokeMapMethod<String, Object?>('fileDetails', {'id': song.id}).catchError((Object _) => null);
+
+  /// Os ajustes que mexem no som. Com [deep], o arquivo também é aberto (canais e normalização).
+  static Future<Map<String, Object?>?> soundPath(Song song, {required bool deep}) =>
+      _channel.invokeMapMethod<String, Object?>('soundPath', {'id': song.id, 'deep': deep}).catchError((Object _) => null);
+
+  static Future<void> share(Song song) => _channel.invokeMethod<void>('share', {'id': song.id}).catchError((Object e) => Diary.note('ERRO ao compartilhar: $e'));
+
   /// O armazenamento onde a pasta mora e quantas vezes as músicas dela tocaram.
   static Future<({int total, int free, int plays})?> folderInfo(Folder folder) async {
     final raw = await _channel

@@ -7,6 +7,7 @@ import 'library.dart';
 import 'look.dart';
 import 'lyrics.dart';
 import 'player.dart';
+import 'playlists.dart';
 import 'shell.dart';
 import 'song_store.dart';
 import 'theme.dart';
@@ -25,6 +26,7 @@ Future<void> main() async {
   ).wait;
   LyricsLink.connect();
   LabsLink.connect();
+  Playlists.connect();
   final player = LumePlayer()..connect();
   runApp(LumeApp(player: player, store: SongStore(player)));
 }

@@ -24,6 +24,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,7 @@ class MainActivity : FlutterActivity() {
     private var bridge: PlayerBridge? = null
     private var lyrics: LyricsBridge? = null
     private var labs: LabsBridge? = null
+    private var playlists: PlaylistsBridge? = null
     private var pending: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +72,7 @@ class MainActivity : FlutterActivity() {
         bridge = PlayerBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         lyrics = LyricsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         labs = LabsBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        playlists = PlaylistsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lume/library").setMethodCallHandler { call, result ->
             when (call.method) {
                 "permission" -> askPermission(result)
@@ -86,7 +89,23 @@ class MainActivity : FlutterActivity() {
                 }
                 "mosaic" -> {
                     val ids = call.argument<LongArray>("ids")!!
-                    background(result) { Shelves.mosaic(this, ids)?.let(::jpeg) }
+                    // Pequeno, para as listas, fica guardado; grande, só no alto da tela.
+                    when (val px = call.argument<Int>("px")) {
+                        null -> background(result) { Shelves.mosaic(this, ids)?.let(::jpeg) }
+                        else -> background(result) {
+                            val name = MessageDigest.getInstance("SHA-1").digest(call.argument<String>("key")!!.toByteArray()).joinToString("") { "%02x".format(it) }
+                            kept("x_${name}_$px") { Shelves.mosaic(this, ids, px / 2) }
+                        }
+                    }
+                }
+                "fileDetails" -> track(call).let { t -> background(result) { t?.let { FileFacts.details(this, it) } } }
+                "soundPath" -> track(call).let { t ->
+                    val deep = call.argument<Boolean>("deep") == true
+                    background(result) { t?.let { FileFacts.path(this, it, deep) } }
+                }
+                "share" -> {
+                    track(call)?.let { startActivity(FileFacts.share(it)) }
+                    result.success(null)
                 }
                 "folderInfo" -> {
                     val path = call.argument<String>("path")!!
@@ -114,6 +133,9 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
+
+    private fun track(call: MethodCall) =
+        (LibraryRepository.state.value as? LibraryState.Ready)?.library?.byId?.get(call.argument<Number>("id")!!.toLong())
 
     private fun background(result: MethodChannel.Result, work: () -> Any?) {
         worker.execute {
@@ -159,14 +181,18 @@ class MainActivity : FlutterActivity() {
         scope.launch {
             val ready = LibraryRepository.state.first { it is LibraryState.Ready && it !== before } as LibraryState.Ready
             result.success(
-                withContext(Dispatchers.Default) { Shelves.of(ready.library) },
+                withContext(Dispatchers.Default) {
+                    // Músicas copiadas depois entram nas playlists restauradas que as esperavam.
+                    UserStore.resolveMissing(ready.library)
+                    Shelves.of(ready.library)
+                },
             )
         }
     }
 
     @Deprecated("O FlutterActivity ainda usa este caminho")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (lyrics?.onPicked(requestCode, data) != true) @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (lyrics?.onPicked(requestCode, data) != true && playlists?.onPicked(requestCode, data) != true) @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onStop() {
@@ -178,6 +204,7 @@ class MainActivity : FlutterActivity() {
         bridge?.close()
         lyrics?.close()
         labs?.close()
+        playlists?.close()
         scope.cancel()
         if (!isChangingConfigurations) Playback.release()
         super.onDestroy()
@@ -186,9 +213,13 @@ class MainActivity : FlutterActivity() {
     /** Miniaturas ficam guardadas em disco; arquivo vazio quer dizer "não tem capa". */
     private fun artBytes(id: Long, px: Int, modified: Long): ByteArray? {
         if (px > 400) return ArtSource.decode(this, id, px)?.let(::jpeg)
-        val file = File(File(cacheDir, "capas").apply { mkdirs() }, "m_${id}_${modified}_$px.jpg")
+        return kept("m_${id}_${modified}_$px") { ArtSource.decode(this, id, px) }
+    }
+
+    private fun kept(name: String, make: () -> Bitmap?): ByteArray? {
+        val file = File(File(cacheDir, "capas").apply { mkdirs() }, "$name.jpg")
         if (file.exists()) return file.readBytes().takeIf { it.isNotEmpty() }
-        val bytes = ArtSource.decode(this, id, px)?.let(::jpeg)
+        val bytes = make()?.let(::jpeg)
         runCatching {
             val part = File(file.path + ".${Process.myTid()}")
             part.writeBytes(bytes ?: ByteArray(0))

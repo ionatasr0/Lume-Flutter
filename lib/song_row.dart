@@ -32,7 +32,7 @@ class Playing extends StatelessWidget {
 
 /// Linha de música. Tocar toca a partir dela; segurar ou ⋮ abre as opções.
 class SongRow extends StatelessWidget {
-  const SongRow({super.key, required this.player, required this.song, required this.onTap, this.number});
+  const SongRow({super.key, required this.player, required this.song, required this.onTap, this.number, this.extra});
 
   final LumePlayer player;
   final Song song;
@@ -40,6 +40,9 @@ class SongRow extends StatelessWidget {
 
   /// Nos álbuns: o número no lugar da capa, e sem repetir o artista.
   final int? number;
+
+  /// O que só vale nesta lista (tirar da playlist), no fim do menu.
+  final List<PageAction> Function(Song)? extra;
 
   static double heightOf(BuildContext context, {bool numbered = false}) {
     final lines = lineHeight(context, context.c.body) + lineHeight(context, context.c.tiny);
@@ -63,7 +66,7 @@ class SongRow extends StatelessWidget {
         ),
         child: Tap(
           onTap: onTap,
-          onLongPress: () => trackMenu(dots!, player, song),
+          onLongPress: () => trackMenu(dots!, player, song, extra: extra?.call(song) ?? const []),
           radius: corner,
           child: Padding(
             padding: const EdgeInsets.only(left: 8),
@@ -103,7 +106,7 @@ class SongRow extends StatelessWidget {
                   builder: (context) {
                     dots = context;
                     return Tap(
-                      onTap: () => trackMenu(context, player, song),
+                      onTap: () => trackMenu(context, player, song, extra: extra?.call(song) ?? const []),
                       label: 'Opções de ${song.title}',
                       radius: const BorderRadius.all(Radius.circular(22)),
                       child: SizedBox.square(dimension: 44, child: Center(child: Drawn(Glyphs.moreVert, size: 18, color: c.muted))),
@@ -121,7 +124,7 @@ class SongRow extends StatelessWidget {
 
 /// Faixa em grade: capa, título e artista. Segurar abre as opções.
 class SongTile extends StatelessWidget {
-  const SongTile({super.key, required this.player, required this.song, required this.small, required this.onTap});
+  const SongTile({super.key, required this.player, required this.song, required this.small, required this.onTap, this.extra});
 
   final LumePlayer player;
   final Song song;
@@ -129,6 +132,7 @@ class SongTile extends StatelessWidget {
   /// Quatro por linha: letra e cantos menores.
   final bool small;
   final VoidCallback onTap;
+  final List<PageAction> Function(Song)? extra;
 
   /// Altura além da capa.
   static double textHeight(BuildContext context, {required bool small}) =>
@@ -142,7 +146,7 @@ class SongTile extends StatelessWidget {
     final title = _title(c, small: small);
     return Tap(
       onTap: onTap,
-      onLongPress: () => trackMenu(context, player, song),
+      onLongPress: () => trackMenu(context, player, song, extra: extra?.call(song) ?? const []),
       press: 0.96,
       ripple: false,
       child: Column(

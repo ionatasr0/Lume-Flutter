@@ -5,7 +5,7 @@ Operação Beija-Flor 🐦: a interface do Lume refeita em Flutter, para testar 
 - **Tela e estado:** Dart, em `lib/`
 - **Motor, fila, notificação e foco de áudio:** C++ e Kotlin copiados do Lume (veja [docs/MOTOR.md](docs/MOTOR.md))
 - **Ligação entre os dois:** `lib/player.dart` ↔ `PlayerBridge.kt`
-- **Por onde começar a ler:** `lib/shell.dart` (abas, barra, player e fila), `lib/theme.dart` (cores e letras, iguais às do Lume)
+- **Por onde começar a ler:** `lib/shell.dart` (abas, barra, player e fila), `lib/theme.dart` (cores e letras, iguais às do Lume), `lib/playlist_editor.dart` e `lib/song_drawer.dart` (criar playlist e a gaveta)
 - **Conferir a aparência sem celular:** `LUME_TELAS=/tmp/telas flutter test test/app_test.dart` grava uma imagem de cada tela (a pasta precisa existir)
 - A pasta `android/` é criada na hora por `tool/preparar_android.sh`; o que é nosso fica em `android_overlay/`
 

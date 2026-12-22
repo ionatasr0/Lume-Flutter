@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -45,10 +46,11 @@ class Artwork {
   static Future<Baked> backdrop(Song song) => _backdrops.get(song.id, () => _bakeBackdrop(song));
 
   /// A capa do alto de um álbum, artista ou pasta: só a borda de baixo se dissolve. Com [mix], um
-  /// quadrado de quatro capas dessas músicas.
-  static Future<Baked> hero(Song song, {List<Song>? mix}) {
+  /// quadrado de quatro capas dessas músicas. Com [file], a foto escolhida para a playlist.
+  static Future<Baked> hero(Song song, {List<Song>? mix, String? file}) {
     final side = min(coverSize.width, 800.0);
     Future<Baked> make(Future<Uint8List?> art) => _bakeCover(song, art, Size.square(side), const [0, 0.8, 1], const [_full, _full, _clear]);
+    if (file != null) return _heroes.get(file, () => make(File(file).readAsBytes().then<Uint8List?>((b) => b).catchError((Object _) => null)));
     if (mix == null) return _heroes.get(song.id, () => make(Library.art(song, 1024)));
     return _heroes.get(mix.take(24).map((s) => s.id).join(','), () => make(Library.mosaic(mix)));
   }
@@ -64,6 +66,7 @@ class Artwork {
 
   /// O Android avisou que falta memória. O que está na tela tem cópia própria e continua lá.
   static void forget() {
+    Library.forgetMosaics();
     _covers.clear();
     _heroes.clear();
     _backdrops.clear();

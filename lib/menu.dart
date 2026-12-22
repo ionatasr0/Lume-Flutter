@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'icons.dart';
 import 'player.dart';
+import 'playlist_dialogs.dart';
 import 'shell.dart';
 import 'song.dart';
+import 'song_info.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -102,7 +104,7 @@ class MenuLabel extends StatelessWidget {
 }
 
 class MenuItem extends StatelessWidget {
-  const MenuItem(this.label, this.glyph, this.onTap, {super.key, this.trailing, this.open});
+  const MenuItem(this.label, this.glyph, this.onTap, {super.key, this.trailing, this.open, this.danger = false});
 
   final String label;
   final Glyph glyph;
@@ -111,6 +113,9 @@ class MenuItem extends StatelessWidget {
 
   /// Para o que abre mais opções logo abaixo: se está aberto.
   final bool? open;
+
+  /// Apaga ou tira alguma coisa: em vermelho.
+  final bool danger;
 
   @override
   Widget build(BuildContext context) => Tap(
@@ -122,9 +127,9 @@ class MenuItem extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               children: [
-                Drawn(glyph, size: 18, color: context.c.muted),
+                Drawn(glyph, size: 18, color: danger ? dangerRed : context.c.muted),
                 const SizedBox(width: 12),
-                Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.c.body.copyWith(fontSize: 13.5))),
+                Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.c.body.copyWith(fontSize: 13.5, color: danger ? dangerRed : null))),
                 if (trailing != null) Text(trailing!, style: context.c.body.copyWith(fontSize: 12.5, color: context.c.accentOnBg)),
                 if (open != null)
                   Padding(
@@ -304,8 +309,11 @@ class _GridPainter extends CustomPainter {
   bool shouldRepaint(_GridPainter old) => old.n != n || old.color != color;
 }
 
-/// Opções de uma faixa: as ações rápidas do Lume e os caminhos para o álbum e o artista.
-void trackMenu(BuildContext anchor, LumePlayer player, Song song) {
+typedef PageAction = (String label, Glyph glyph, VoidCallback run);
+
+/// Opções de uma faixa: as ações rápidas do Lume, a playlist, os caminhos para o álbum e o artista e
+/// as informações. [extra] é o que só vale na tela de onde o menu abriu.
+void trackMenu(BuildContext anchor, LumePlayer player, Song song, {List<PageAction> extra = const []}) {
   final shell = Shell.of(anchor);
   showLumeMenu(anchor, (context) {
     final c = context.c;
@@ -343,7 +351,20 @@ void trackMenu(BuildContext anchor, LumePlayer player, Song song) {
           ],
         ),
         const SizedBox(height: 4),
+        MenuItem('Adicionar à playlist', Glyphs.plus, () {
+          Navigator.pop(context);
+          pickPlaylist(shell, song);
+        }),
         ...placeItems(context, shell, song),
+        MenuItem('Informações', Glyphs.info, () {
+          Navigator.pop(context);
+          showSongInfo(shell, song);
+        }),
+        for (final (label, glyph, run) in extra)
+          MenuItem(label, glyph, danger: label.startsWith('Remover da'), () {
+            Navigator.pop(context);
+            run();
+          }),
       ],
     );
   });
