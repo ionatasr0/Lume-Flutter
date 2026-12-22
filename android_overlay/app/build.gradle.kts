@@ -57,4 +57,7 @@ flutter {
 dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Grava título, artista, álbum e capa dentro do arquivo. Não toca nada: só mexe nas etiquetas.
+    implementation("net.jthink:jaudiotagger:3.0.1")
+    testImplementation("junit:junit:4.13.2")
 }

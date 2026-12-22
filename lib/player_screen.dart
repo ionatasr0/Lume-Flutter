@@ -11,7 +11,6 @@ import 'labs_panel.dart';
 import 'lyrics_panel.dart';
 import 'menu.dart';
 import 'motion.dart';
-import 'move_sheet.dart';
 import 'player.dart';
 import 'playlist_dialogs.dart';
 import 'shell.dart';
@@ -39,12 +38,11 @@ enum _Pane {
 
 /// O player: a capa logo abaixo da barra de cima, dissolvida num fundo feito dela mesma, desfocado.
 class PlayerScreen extends StatefulWidget {
-  const PlayerScreen({super.key, required this.player, required this.slide, required this.spots, required this.openQueue});
+  const PlayerScreen({super.key, required this.player, required this.slide, required this.spots});
 
   final LumePlayer player;
   final Slide slide;
   final CoverSpots spots;
-  final VoidCallback openQueue;
 
   /// Onde a capa começa: colada na barra de cima.
   static double coverTop(BuildContext context) => MediaQuery.viewPaddingOf(context).top + 40;
@@ -58,6 +56,89 @@ class PlayerScreen extends StatefulWidget {
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
+}
+
+/// A barra de cima do player. Fica por cima da capa, também enquanto ela voa, e leva o player para baixo.
+class PlayerTopBar extends StatelessWidget {
+  const PlayerTopBar({super.key, required this.player, required this.slide, required this.openQueue});
+
+  final LumePlayer player;
+  final Slide slide;
+  final VoidCallback openQueue;
+
+  @override
+  Widget build(BuildContext context) {
+    final bar = Material(
+      type: MaterialType.transparency,
+      child: ListenableBuilder(
+        listenable: player,
+        builder: (context, _) => switch (player.current?.song) { null => const SizedBox.shrink(), final song => _bar(context, song) },
+      ),
+    );
+    return DragDown(
+      slide: slide,
+      child: AnimatedBuilder(
+        animation: slide.position,
+        // Só aparece quando a capa, no caminho dela, já passou por aqui.
+        builder: (context, child) => Opacity(opacity: ((slide.position.value - 0.6) / 0.35).clamp(0.0, 1.0), child: child),
+        child: RepaintBoundary(child: bar),
+      ),
+    );
+  }
+
+  Widget _bar(BuildContext context, Song song) {
+    final c = context.c;
+    // No "repetir uma", a próxima é ela mesma.
+    final next = player.loop == Loop.one ? song : player.upcoming.firstOrNull?.song;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14, MediaQuery.viewPaddingOf(context).top + 8, 14, 8),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 92,
+            child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: Btn(Glyphs.chevronDown, 'Fechar player', slide.close, iconSize: 22)),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Tocando de', maxLines: 1, style: c.tiny.copyWith(color: _on(0.85))),
+                  Text(player.origin.isEmpty ? song.album : player.origin, maxLines: 1, overflow: TextOverflow.ellipsis, style: c.button),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 92,
+            child: Align(
+              alignment: Alignment.centerRight,
+              heightFactor: 1,
+              child: Tap(
+                onTap: openQueue,
+                label: 'Abrir a fila',
+                child: SizedBox(
+                  height: 44,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (next == null) Drawn(Glyphs.queue, size: 22, color: c.text) else SizedBox.square(dimension: 32, child: Cover(next)),
+                        const SizedBox(width: 8),
+                        Flexible(child: Text('Fila', maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: c.button)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
@@ -204,18 +285,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
             ],
           ),
         ),
-        // Fica por cima da capa, mas também leva o player para baixo.
-        Align(alignment: Alignment.topCenter, child: DragDown(slide: widget.slide, child: _arriving(_topBar(context, song)))),
       ],
     );
   }
-
-  /// Só aparece quando a capa, no caminho dela, já passou por aqui.
-  Widget _arriving(Widget child) => AnimatedBuilder(
-        animation: widget.slide.position,
-        builder: (context, child) => Opacity(opacity: ((widget.slide.position.value - 0.6) / 0.35).clamp(0.0, 1.0), child: child),
-        child: child,
-      );
 
   Widget _coverPane(BuildContext context, Song song) => Column(
         children: [
@@ -351,10 +423,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               Navigator.pop(context);
               showSongInfo(shell, song);
             }),
-            MenuItem('Mover de pasta', Glyphs.folder, trailing: shell.widget.store.shelves.folderOf(song)?.name, () {
-              Navigator.pop(context);
-              showMove(shell, song);
-            }),
+            ...fileItems(context, shell, song),
             ...placeItems(context, shell, song),
           ],
         ],
@@ -362,60 +431,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  Widget _topBar(BuildContext context, Song song) {
-    final c = context.c;
-    final player = widget.player;
-    // No "repetir uma", a próxima é ela mesma.
-    final next = player.loop == Loop.one ? song : player.upcoming.firstOrNull?.song;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(14, MediaQuery.viewPaddingOf(context).top + 8, 14, 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 92,
-            child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: Btn(Glyphs.chevronDown, 'Fechar player', widget.slide.close, iconSize: 22)),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('Tocando de', maxLines: 1, style: c.tiny.copyWith(color: _on(0.85))),
-                  Text(player.origin.isEmpty ? song.album : player.origin, maxLines: 1, overflow: TextOverflow.ellipsis, style: c.button),
-                ],
-              ),
-            ),
-          ),
-          SizedBox(
-            width: 92,
-            child: Align(
-              alignment: Alignment.centerRight,
-              heightFactor: 1,
-              child: Tap(
-                onTap: widget.openQueue,
-                label: 'Abrir a fila',
-                child: SizedBox(
-                  height: 44,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (next == null) Drawn(Glyphs.queue, size: 22, color: c.text) else SizedBox.square(dimension: 32, child: Cover(next)),
-                        const SizedBox(width: 8),
-                        Flexible(child: Text('Fila', maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: c.button)),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// Timer para dormir, dentro do menu ⋯.

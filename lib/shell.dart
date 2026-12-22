@@ -21,6 +21,7 @@ import 'playlists_tab.dart';
 import 'queue_screen.dart';
 import 'search_screen.dart';
 import 'slide.dart';
+import 'song_drag.dart';
 import 'song_store.dart';
 import 'theme.dart';
 import 'tracks_screen.dart';
@@ -56,6 +57,9 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
   late final queueSlide = Slide(this, 'Abrir e fechar a fila', enter: Motion.spring(0.88, 300), exit: Motion.spring(1, 400));
   late final _slides = Listenable.merge([playerSlide, queueSlide]);
 
+  /// A música que o dedo está levando.
+  late final songDrag = SongDrag(this);
+
   /// O caminho da capa entre o miniplayer e o player.
   final spots = CoverSpots();
 
@@ -66,6 +70,9 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
   late final _depth = _Depth();
   final _navigator = GlobalKey<NavigatorState>();
   bool _jumping = false;
+
+  /// A barra de abas aparece: nenhuma tela aberta por cima delas.
+  bool get showsTabs => _depth.count.value == 0;
 
   @override
   void initState() {
@@ -104,6 +111,7 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
     playerSlide.dispose();
     queueSlide.dispose();
     pages.dispose();
+    songDrag.dispose();
     super.dispose();
   }
 
@@ -237,7 +245,8 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
                               slide: playerSlide,
                               spots: spots,
                               player: widget.player,
-                              child: Tinted(palette: Look.now.dark, child: PlayerScreen(player: widget.player, slide: playerSlide, spots: spots, openQueue: queueSlide.open)),
+                              top: Tinted(palette: Look.now.dark, child: PlayerTopBar(player: widget.player, slide: playerSlide, openQueue: queueSlide.open)),
+                              child: Tinted(palette: Look.now.dark, child: PlayerScreen(player: widget.player, slide: playerSlide, spots: spots)),
                             ),
                             builder: (context, child) => Offstage(offstage: queueSlide.covering, child: TickerMode(enabled: !queueSlide.covering, child: child!)),
                           ),
@@ -245,6 +254,7 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
                         ],
                       ),
             ),
+            SongDragLayer(songDrag),
           ],
         ),
       ),

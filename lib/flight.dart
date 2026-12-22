@@ -73,11 +73,14 @@ class _LandingState extends State<Landing> {
 ///
 /// O player não é refeito em quadro nenhum: só andam o recorte, a posição dele e a capa.
 class Flight extends StatelessWidget {
-  const Flight({super.key, required this.slide, required this.spots, required this.player, required this.child});
+  const Flight({super.key, required this.slide, required this.spots, required this.player, required this.top, required this.child});
 
   final Slide slide;
   final CoverSpots spots;
   final LumePlayer player;
+
+  /// A barra de cima do player, desenhada depois da capa.
+  final Widget top;
   final Widget child;
 
   @override
@@ -91,6 +94,7 @@ class Flight extends StatelessWidget {
     final face = IgnorePointer(child: ExcludeSemantics(child: MiniFace(player: player, cover: false)));
     final thumb = _FlyingCover(player: player, big: false);
     final art = _FlyingCover(player: player, big: true);
+    final bar = Align(alignment: Alignment.topCenter, child: top);
     final c = Tinted.of(context);
     return ListenableBuilder(
       listenable: slide,
@@ -135,19 +139,27 @@ class Flight extends StatelessWidget {
                           IgnorePointer(child: ColoredBox(color: MiniFace.color(c).withValues(alpha: veil))),
                           Positioned(left: sheet.left, top: sheet.top, width: sheet.width, height: Dock.mini, child: Opacity(opacity: max(0, veil * 1.6 - 0.6), child: Padding(padding: const EdgeInsets.all(1), child: face))),
                         ],
-                        // Pousada, quem aparece é a capa do próprio player.
-                        if (!slide.covering)
-                          Positioned.fromRect(
-                            rect: Rect.lerp(from, to, t)!,
-                            child: IgnorePointer(
+                        // Pousada, quem aparece é a capa do próprio player; esta continua montada e com a imagem
+                        // aberta, para já estar inteira no quadro em que o dedo a pega.
+                        Positioned.fromRect(
+                          rect: Rect.lerp(from, to, t)!,
+                          child: IgnorePointer(
+                            child: Opacity(
+                              opacity: slide.covering ? 0 : 1,
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(lerpDouble(22, spots.onBig ? 0 : 12, spots.onBig ? _part(t, 0.1, 0.8) : t)!),
-                                child: spots.onBig
-                                    ? Stack(fit: StackFit.expand, children: [art, if (t < 0.6) Opacity(opacity: 1 - _part(t, 0.2, 0.6), child: thumb)])
-                                    : thumb,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Opacity(opacity: spots.onBig ? 1 : 0, child: art),
+                                    Opacity(opacity: spots.onBig ? 1 - _part(t, 0.2, 0.6) : 1, child: thumb),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
+                        ),
+                        Transform.translate(offset: Offset(0, sheet.top), child: IgnorePointer(ignoring: !slide.isOpen && t < 0.1, child: bar)),
                       ],
                     ),
                   ),

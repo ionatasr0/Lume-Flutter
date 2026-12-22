@@ -25,6 +25,8 @@ object ArtSource {
 
     fun decode(context: Context, trackId: Long, px: Int): Bitmap? {
         if (trackId <= 0) return null
+        // A imagem que a pessoa escolheu para o álbum vale mais que a do arquivo.
+        ArtPicks.ofTrack(context, trackId)?.let { photo(it, px) }?.let { return it }
         val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, trackId)
         embedded(context, uri, px)?.let { return it }
         folderCover(context.contentResolver, uri, px)?.let { return it }
@@ -32,6 +34,8 @@ object ArtSource {
         return runCatching { context.contentResolver.loadThumbnail(uri, Size(px, px), null) }.getOrNull()
             ?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
     }
+
+    fun photo(path: String, px: Int): Bitmap? = runCatching { sampled(px) { BitmapFactory.decodeFile(path, it) } }.getOrNull()
 
     /** Só a capa gravada dentro do arquivo: serve também para o que não está na biblioteca. */
     fun embedded(context: Context, uri: Uri, px: Int): Bitmap? {

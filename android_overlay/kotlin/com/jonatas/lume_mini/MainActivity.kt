@@ -51,6 +51,7 @@ class MainActivity : FlutterActivity() {
     private var lyrics: LyricsBridge? = null
     private var labs: LabsBridge? = null
     private var playlists: PlaylistsBridge? = null
+    private var edits: EditBridge? = null
     private var pending: MethodChannel.Result? = null
     private var mover: FileMover? = null
     private var channel: MethodChannel? = null
@@ -90,6 +91,7 @@ class MainActivity : FlutterActivity() {
         lyrics = LyricsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         labs = LabsBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         playlists = PlaylistsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        edits = EditBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         val files = FileMover(this, worker).also { mover = it }
         val library = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lume/library").also { channel = it }
         library.setMethodCallHandler { call, result ->
@@ -112,7 +114,8 @@ class MainActivity : FlutterActivity() {
                 }
                 "backdrop" -> {
                     val id = call.argument<Number>("id")!!.toLong()
-                    background(result) { Backdrop.of(this, id) }
+                    val file = call.argument<String>("file")
+                    background(result) { Backdrop.of(this, id, file) }
                 }
                 "mosaic" -> {
                     val ids = call.argument<LongArray>("ids")!!
@@ -211,7 +214,7 @@ class MainActivity : FlutterActivity() {
                 withContext(Dispatchers.Default) {
                     // Músicas copiadas depois entram nas playlists restauradas que as esperavam.
                     UserStore.resolveMissing(ready.library)
-                    Shelves.of(ready.library)
+                    Shelves.of(this@MainActivity, ready.library)
                 },
             )
         }
@@ -219,7 +222,7 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("O FlutterActivity ainda usa este caminho")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (mover?.onAnswer(requestCode, resultCode) != true && lyrics?.onPicked(requestCode, data) != true && playlists?.onPicked(requestCode, data) != true) @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (edits?.onAnswer(requestCode, resultCode, data) != true && mover?.onAnswer(requestCode, resultCode) != true && lyrics?.onPicked(requestCode, data) != true && playlists?.onPicked(requestCode, data) != true) @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onStop() {
@@ -232,6 +235,7 @@ class MainActivity : FlutterActivity() {
         lyrics?.close()
         labs?.close()
         playlists?.close()
+        edits?.close()
         scope.cancel()
         if (!isChangingConfigurations) Playback.release()
         super.onDestroy()

@@ -15,8 +15,8 @@ object Backdrop {
     private const val SIGMA = 0.057f * 100f / 90f
 
     /** "png": a imagem; "tone": a cor média da capa atrás da barra de cima. Nulo se a faixa não tem capa. */
-    fun of(context: Context, trackId: Long): Map<String, Any>? {
-        val cover = ArtSource.decode(context, trackId, 320) ?: return null
+    fun of(context: Context, trackId: Long, file: String? = null): Map<String, Any>? {
+        val cover = (if (file == null) null else ArtSource.photo(file, 320)) ?: ArtSource.decode(context, trackId, 320) ?: return null
         val out = ByteArrayOutputStream()
         // PNG: em JPEG os blocos de compressão apareceriam na tela cheia.
         blur(cover).compress(Bitmap.CompressFormat.PNG, 100, out)

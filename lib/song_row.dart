@@ -5,6 +5,7 @@ import 'library.dart';
 import 'menu.dart';
 import 'player.dart';
 import 'song.dart';
+import 'song_drag.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -30,7 +31,8 @@ class Playing extends StatelessWidget {
       );
 }
 
-/// Linha de música. Tocar toca a partir dela; segurar ou ⋮ abre as opções.
+/// Linha de música. Tocar toca a partir dela; segurar ou ⋮ abre as opções; segurar e arrastar leva para
+/// uma playlist ou outra pasta.
 class SongRow extends StatelessWidget {
   const SongRow({super.key, required this.player, required this.song, required this.onTap, this.number, this.extra});
 
@@ -64,9 +66,11 @@ class SongRow extends StatelessWidget {
           decoration: BoxDecoration(color: c.line.withValues(alpha: c.line.a * on), borderRadius: corner),
           child: child,
         ),
-        child: Tap(
+        child: SongHold(
+          song: song,
+          onHold: () => trackMenu(dots!, player, song, extra: extra?.call(song) ?? const []),
+          child: Tap(
           onTap: onTap,
-          onLongPress: () => trackMenu(dots!, player, song, extra: extra?.call(song) ?? const []),
           radius: corner,
           child: Padding(
             padding: const EdgeInsets.only(left: 8),
@@ -117,6 +121,7 @@ class SongRow extends StatelessWidget {
             ),
           ),
         ),
+        ),
       ),
     );
   }
@@ -144,9 +149,12 @@ class SongTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     final title = _title(c, small: small);
-    return Tap(
+    return SongHold(
+      song: song,
+      square: true,
+      onHold: () => trackMenu(context, player, song, extra: extra?.call(song) ?? const []),
+      child: Tap(
       onTap: onTap,
-      onLongPress: () => trackMenu(context, player, song, extra: extra?.call(song) ?? const []),
       press: 0.96,
       ripple: false,
       child: Column(
@@ -166,6 +174,7 @@ class SongTile extends StatelessWidget {
           ),
           Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: c.tiny),
         ],
+      ),
       ),
     );
   }

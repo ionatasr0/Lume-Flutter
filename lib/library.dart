@@ -96,16 +96,16 @@ class Library {
   static const tile = 320;
 
   /// Miniaturas prontas (o arquivo JPEG, não a imagem aberta), pra aparecer na hora ao rolar de volta.
-  static final _small = LinkedHashMap<(int, int), Uint8List?>();
+  static final _small = LinkedHashMap<(int, int, int), Uint8List?>();
   static int _smallBytes = 0;
   static const _smallLimit = 8 << 20;
   static final _waiting = <_ArtRequest>[];
   static int _running = 0;
 
-  static bool hasSmall(Song song, int px) => _small.containsKey((song.id, px));
+  static bool hasSmall(Song song, int px) => _small.containsKey((song.id, song.modified, px));
 
   static Uint8List? small(Song song, int px) {
-    final key = (song.id, px);
+    final key = (song.id, song.modified, px);
     if (!_small.containsKey(key)) return null;
     // Volta para o fim da fila: a mais velha sem uso é a que sai primeiro.
     final bytes = _small.remove(key);
@@ -128,14 +128,14 @@ class Library {
       _running++;
       art(r.song, r.px).then((bytes) {
         _running--;
-        _keep((r.song.id, r.px), bytes);
+        _keep((r.song.id, r.song.modified, r.px), bytes);
         if (!r.cancelled) r.done(bytes);
         _pump();
       });
     }
   }
 
-  static void _keep((int, int) key, Uint8List? bytes) {
+  static void _keep((int, int, int) key, Uint8List? bytes) {
     _smallBytes += (bytes?.length ?? 0) - (_small.remove(key)?.length ?? 0);
     _small[key] = bytes;
     while (_smallBytes > _smallLimit || _small.length > 3000) {
@@ -148,8 +148,8 @@ class Library {
       .catchError((Object _) => null);
 
   /// A capa já desfocada, bem pequena, e a cor média dela atrás da barra de cima.
-  static Future<({Uint8List png, int tone})?> backdrop(Song song) async {
-    final raw = await _channel.invokeMapMethod<String, Object?>('backdrop', {'id': song.id}).catchError((Object _) => null);
+  static Future<({Uint8List png, int tone})?> backdrop(Song song, {String? file}) async {
+    final raw = await _channel.invokeMapMethod<String, Object?>('backdrop', {'id': song.id, 'file': file}).catchError((Object _) => null);
     return raw == null ? null : (png: raw['png']! as Uint8List, tone: raw['tone']! as int);
   }
 

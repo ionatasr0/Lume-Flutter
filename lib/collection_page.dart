@@ -8,6 +8,7 @@ import 'folder_info.dart';
 import 'icons.dart';
 import 'look.dart';
 import 'menu.dart';
+import 'pictures.dart';
 import 'motion.dart';
 import 'order.dart';
 import 'player.dart';
@@ -50,7 +51,7 @@ class AlbumPage extends StatelessWidget {
             face: album.songs.first,
             songs: album.songs,
             numbered: true,
-            menu: [('Ir para o artista', Glyphs.person, toArtist)],
+            menu: [('Ir para o artista', Glyphs.person, toArtist), ...albumPicture(Shell.of(context), album)],
           );
         },
       );
@@ -74,8 +75,10 @@ class ArtistPage extends StatelessWidget {
             title: artist.name,
             meta: '${plural(artist.albums.length, 'álbum', 'álbuns')} · ${plural(artist.songs.length, 'música', 'músicas')}',
             face: artist.face,
+            coverFile: artist.photo,
             songs: artist.songs,
             albums: artist.albums,
+            menu: artistPicture(Shell.of(context), artist),
           );
         },
       );
@@ -264,7 +267,7 @@ class _CollectionPageState extends State<CollectionPage> with SingleTickerProvid
                   child: ClipRect(
                     child: Transform.scale(
                       scale: 1.35,
-                      child: ArtFader(song: widget.face, load: Artwork.backdrop, duration: const Duration(milliseconds: 420), solid: true, appear: true),
+                      child: ArtFader(song: widget.face, token: widget.coverFile, load: (song) => Artwork.backdrop(song, file: widget.coverFile), duration: const Duration(milliseconds: 420), solid: true, appear: true),
                     ),
                   ),
                 ),

@@ -8,7 +8,7 @@ import java.io.File
 
 /** Foto escolhida para uma playlist: vira um quadrado pequeno guardado dentro do app. */
 object PlaylistCovers {
-    fun import(context: Context, uri: Uri): String? = runCatching {
+    fun import(context: Context, uri: Uri, folder: String = "playlist_covers"): String? = runCatching {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -22,7 +22,7 @@ object PlaylistCovers {
         val square = Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
         val target = minOf(side, 800)
         val out = if (target == side) square else Bitmap.createScaledBitmap(square, target, target, true)
-        val dir = File(context.filesDir, "playlist_covers").apply { mkdirs() }
+        val dir = File(context.filesDir, folder).apply { mkdirs() }
         val file = File(dir, "cover_${System.currentTimeMillis()}.jpg")
         file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         file.absolutePath

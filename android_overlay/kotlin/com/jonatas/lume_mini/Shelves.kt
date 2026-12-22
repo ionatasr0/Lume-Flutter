@@ -19,27 +19,28 @@ object Shelves {
     private val accents = Regex("\\p{M}+")
 
     /** Álbuns, artistas e pastas apontam para as músicas pela posição em "songs". */
-    fun of(library: Library): Map<String, Any> {
+    fun of(context: Context, library: Library): Map<String, Any> {
         val tracks = library.tracks.sortedBy { it.title.sortKey() }
         val place = HashMap<Long, Int>(tracks.size * 2)
         tracks.forEachIndexed { i, t -> place[t.id] = i }
         fun places(list: List<Track>) = IntArray(list.size) { place.getValue(list[it].id) }
         return mapOf(
-            "songs" to tracks.map(::song),
+            "songs" to tracks.map { song(context, it) },
             "albums" to library.albums.map {
                 mapOf(
                     "id" to it.id, "title" to it.title, "artist" to it.artist, "year" to it.year, "added" to it.dateAdded,
+                    "picked" to ArtPicks.hasAlbum(context, it.id),
                     "words" to "${it.title} ${it.artist}".fold(), "songs" to places(it.tracks),
                 )
             },
             "artists" to library.artists.map {
-                mapOf("name" to it.name, "words" to it.name.fold(), "albums" to it.albums.map { a -> a.id }.toLongArray(), "songs" to places(it.tracks))
+                mapOf("name" to it.name, "words" to it.name.fold(), "photo" to ArtPicks.artist(context, it.name), "albums" to it.albums.map { a -> a.id }.toLongArray(), "songs" to places(it.tracks))
             },
             "folders" to library.folders.map { mapOf("path" to it.path, "name" to it.name, "songs" to places(it.tracks)) },
         )
     }
 
-    private fun song(it: Track) = mapOf(
+    private fun song(context: Context, it: Track) = mapOf(
         "id" to it.id, "title" to it.title, "artist" to it.artist, "album" to it.album, "albumId" to it.albumId,
         "durationMs" to it.durationMs, "format" to it.format,
         // Um .m4a pode ser AAC ou ALAC: até o motor abrir, vale o nome do arquivo.
@@ -47,7 +48,7 @@ object Shelves {
         "added" to it.dateAdded, "year" to it.year, "track" to it.trackNumber, "bytes" to it.sizeBytes,
         "words" to "${it.title} ${it.artist} ${it.album}".fold(),
         // Trocar a capa muda o tamanho do arquivo: serve para saber que a miniatura guardada ficou velha.
-        "modified" to (it.dateAdded xor it.sizeBytes), "uri" to it.uri.toString(),
+        "modified" to (it.dateAdded xor it.sizeBytes xor ArtPicks.stamp(context, it.id, it.albumId)), "uri" to it.uri.toString(),
     )
 
     /** Sem acento e em minúsculas, para a busca não refazer isso a cada letra digitada. */

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import 'icons.dart';
+import 'move_sheet.dart';
 import 'player.dart';
 import 'playlist_dialogs.dart';
 import 'shell.dart';
 import 'song.dart';
+import 'song_editor.dart';
 import 'song_info.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -376,6 +378,7 @@ void trackMenu(BuildContext anchor, LumePlayer player, Song song, {List<PageActi
           Navigator.pop(context);
           showSongInfo(shell, song);
         }),
+        ...fileItems(context, shell, song),
         for (final (label, glyph, run) in extra)
           MenuItem(label, glyph, danger: label.startsWith('Remover da'), () {
             Navigator.pop(context);
@@ -385,6 +388,33 @@ void trackMenu(BuildContext anchor, LumePlayer player, Song song, {List<PageActi
     );
   });
 }
+
+/// O que mexe no arquivo da música, para qualquer menu dela.
+List<Widget> fileItems(BuildContext context, ShellState shell, Song song) => [
+      MenuItem('Mover de pasta', Glyphs.folder, trailing: shell.widget.store.shelves.folderOf(song)?.name, () {
+        Navigator.pop(context);
+        showMove(shell, song);
+      }),
+      MenuItem('Editar informações', Glyphs.pencil, () {
+        Navigator.pop(context);
+        editSong(shell, song);
+      }),
+    ];
+
+/// Um menu só com [actions].
+void pageMenu(BuildContext anchor, List<PageAction> actions) => showLumeMenu(
+      anchor,
+      (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (label, glyph, run) in actions)
+            MenuItem(label, glyph, () {
+              Navigator.pop(context);
+              run();
+            }),
+        ],
+      ),
+    );
 
 /// "Ir para o álbum" e "Ir para o artista", para qualquer menu de música.
 List<Widget> placeItems(BuildContext context, ShellState shell, Song song) {

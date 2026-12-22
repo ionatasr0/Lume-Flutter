@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -155,6 +156,7 @@ void main() {
   var adjustments = <String>[];
   var refuse = false;
   var wantsPlayer = false;
+  Map<String, Object?> Function(Map<String, Object?>)? change;
   late Map<(int, int), Uint8List> art;
   final playing = <Object?, Object?>{
     'ids': Int64List.fromList([for (var i = 1; i <= 24; i++) i]),
@@ -201,6 +203,7 @@ void main() {
 
   Future<void> open(WidgetTester tester, {bool music = true}) async {
     sent.clear();
+    change = null;
     // O que um teste deixou pronto é do relógio falso dele.
     Artwork.forget();
     tester.view.physicalSize = const Size(1080, 2408);
@@ -224,7 +227,7 @@ void main() {
         case 'permission':
           return true;
         case 'songs':
-          return _shelves();
+          return change == null ? _shelves() : change!(_shelves());
         case 'art':
           final px = args!['px']! as int;
           return art[(args['id']! as int, px == 320 ? 132 : px)];
@@ -1481,6 +1484,55 @@ void main() {
     expect(s.playerSlide.shown, isFalse);
   });
 
+  testWidgets('descer o player não pisca: nenhum quadro perde a capa', (tester) async {
+    await open(tester);
+    final s = shell(tester);
+    s.openPlayer();
+    await settle(tester);
+    Future<Uint8List> frame() async => (await tester.runAsync(() async {
+          final image = await (tester.binding.renderViews.first.debugLayer! as OffsetLayer).toImage(Offset.zero & tester.view.physicalSize, pixelRatio: 0.25);
+          final data = await image.toByteData();
+          image.dispose();
+          return data!.buffer.asUint8List();
+        }))!;
+    // Diferença média, só onde a capa e a barra de cima ficam (metade de cima da tela).
+    double jump(Uint8List a, Uint8List b) {
+      var sum = 0;
+      for (var i = 0; i < a.length ~/ 2; i++) {
+        sum += (a[i] - b[i]).abs();
+      }
+      return sum / (a.length ~/ 2);
+    }
+
+    final jumps = <String>[];
+    var worst = 0.0;
+    var last = await frame();
+    void note(String when, double j) {
+      worst = max(worst, j);
+      jumps.add('$when ${j.toStringAsFixed(1)}');
+    }
+
+    final hand = await tester.startGesture(const Offset(200, 250));
+    await hand.moveBy(const Offset(0, 19));
+    for (var i = 0; i < 10; i++) {
+      await hand.moveBy(const Offset(0, 1));
+      await tester.pump(const Duration(milliseconds: 8));
+      final now = await frame();
+      note('desce$i', jump(last, now));
+      last = now;
+    }
+    // Solta: volta ao lugar e pousa.
+    await hand.up();
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 8));
+      final now = await frame();
+      note('pousa$i', jump(last, now));
+      last = now;
+    }
+    expect(s.playerSlide.covering, isTrue);
+    expect(worst, lessThan(4), reason: jumps.join(', '));
+  });
+
   testWidgets('segurar e deslizar para baixo fecha o player de qualquer canto', (tester) async {
     await open(tester);
     final s = shell(tester);
@@ -1537,6 +1589,7 @@ void main() {
     expect(find.text('Informações'), findsNothing);
     tester.platformDispatcher.textScaleFactorTestValue = 1.6;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await settle(tester);
     await tester.longPress(find.text('Canção do asfalto').first);
     await settle(tester);
     await tester.tap(find.text('Informações'));
@@ -1692,5 +1745,249 @@ void main() {
     await window(LumeTheme.preto, 1);
     expect(find.text('Não consegui abrir este arquivo.'), findsOneWidget);
     await shot(tester, '130-janelinha-erro');
+  });
+
+  Future<TestGesture> lift(WidgetTester tester, Offset from, {Offset by = const Offset(30, 0)}) async {
+    final hand = await tester.startGesture(from);
+    await tester.pump(const Duration(milliseconds: 600));
+    await hand.moveBy(by);
+    await tester.pump(const Duration(milliseconds: 16));
+    return hand;
+  }
+
+  testWidgets('segurar e deslizar leva a música até a playlist', (tester) async {
+    await open(tester);
+    final s = shell(tester);
+    final row = tester.getCenter(find.text('Vidro').first);
+    var hand = await lift(tester, row);
+    expect(s.songDrag.song?.title, 'Vidro');
+    expect(find.text('Soltar numa playlist'), findsNothing);
+    final tab = tester.getCenter(find.bySemanticsLabel('Playlists'));
+    await hand.moveTo(tab);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Soltar numa playlist'), findsOneWidget);
+    // No caminho até a playlist a bandeja não fecha.
+    final to = tester.getCenter(find.text('Estrada').last);
+    for (var i = 1; i <= 10; i++) {
+      await hand.moveTo(Offset.lerp(tab, to, i / 10)!);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.text('Soltar numa playlist'), findsOneWidget);
+    }
+    await settle(tester);
+    await shot(tester, '131-arrastar-playlist');
+    await hand.up();
+    await settle(tester);
+    expect(sent.last.method, 'add');
+    expect((sent.last.arguments as Map)['id'], 71);
+    expect((sent.last.arguments as Map)['ids'], [2]);
+    expect(find.text('Adicionada a “Estrada”.'), findsOneWidget);
+    expect(s.songDrag.song, isNull);
+    await tester.tap(find.text('Desfazer'));
+    await settle(tester);
+    expect(sent.last.method, 'remove');
+
+    // Solta no meio da tela: nada acontece, nem o menu.
+    sent.clear();
+    hand = await lift(tester, row, by: const Offset(0, 120));
+    await hand.up();
+    await settle(tester);
+    expect(sent, isEmpty);
+    expect(find.text('Informações'), findsNothing);
+
+    // Nova playlist.
+    hand = await lift(tester, row);
+    await hand.moveTo(tab);
+    await tester.pump(const Duration(milliseconds: 200));
+    await hand.moveTo(tester.getCenter(find.text('Nova playlist').last));
+    await tester.pump(const Duration(milliseconds: 200));
+    await hand.up();
+    await settle(tester);
+    expect(find.byType(TextField), findsOneWidget);
+  });
+
+  testWidgets('levar a música até Pastas abre a mudança de pasta', (tester) async {
+    await open(tester);
+    final hand = await lift(tester, tester.getCenter(find.text('Vidro').first));
+    await hand.moveTo(tester.getCenter(find.bySemanticsLabel('Pastas')));
+    await settle(tester);
+    expect(find.text('Soltar para mudar de pasta'), findsOneWidget);
+    await shot(tester, '132-arrastar-pasta');
+    await hand.up();
+    await settle(tester);
+    expect(find.text('Mover para'), findsOneWidget);
+    expect(find.textContaining('Vidro, agora em'), findsOneWidget);
+  });
+
+  testWidgets('num álbum, sem a barra, a bandeja abre direto; na grade vai a capa', (tester) async {
+    await open(tester);
+    final s = shell(tester);
+    s.openAlbum(100);
+    await settle(tester);
+    final hand = await lift(tester, tester.getCenter(find.text('Azul demais').last));
+    await settle(tester);
+    expect(find.text('Soltar numa playlist'), findsOneWidget);
+    await hand.moveTo(tester.getCenter(find.text('Mover de pasta')));
+    await settle(tester);
+    await shot(tester, '133-arrastar-album');
+    await hand.up();
+    await settle(tester);
+    expect(find.text('Mover para'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await settle(tester);
+    s.goTo(LumeTab.faixas);
+    Look.now.change(columns: 2);
+    addTearDown(() => Look.now.change(columns: 1));
+    await settle(tester);
+    final tile = await lift(tester, tester.getCenter(find.text('Vidro').first));
+    expect(s.songDrag.square, isTrue);
+    // A lista muda com o dedo no meio: a música não fica pendurada.
+    Look.now.change(columns: 1);
+    await tester.pump();
+    await tester.pump();
+    expect(s.songDrag.song, isNull);
+    await tile.up();
+  });
+
+  Map<String, Object?> tags({String? locked, String? problem}) =>
+      {'file': '02 - Vidro.mp3', 'title': 'Vidro', 'artist': 'Lina Prado', 'album': 'Álbum 1', 'locked': locked, 'problem': problem};
+
+  testWidgets('editar informações: muda, troca a capa e grava', (tester) async {
+    await open(tester);
+    var no = true;
+    var now = tags();
+    messenger.setMockMethodCallHandler(const MethodChannel('lume/edit'), (call) async {
+      sent.add(call);
+      switch (call.method) {
+        case 'read':
+          return now;
+        case 'pickCover':
+          return art[(5, 132)];
+        case 'save':
+          if (no) throw PlatformException(code: 'desistiu');
+          return '02 - Vidro fosco.mp3';
+      }
+      return null;
+    });
+    Future<void> menu([String title = 'Vidro']) async {
+      await tester.longPress(find.text(title).first);
+      await settle(tester);
+    }
+
+    await menu();
+    expect(find.text('Mover de pasta'), findsOneWidget);
+    await shot(tester, '134-menu-faixa');
+    await tester.tap(find.text('Editar informações'));
+    await settle(tester);
+    // Sem mudar nada, não há o que gravar.
+    await tester.tap(find.text('Salvar'), warnIfMissed: false);
+    await settle(tester);
+    expect(sent.where((c) => c.method == 'save'), isEmpty);
+    await tester.enterText(find.widgetWithText(TextField, 'Título'), 'Vidro fosco');
+    await tester.enterText(find.widgetWithText(TextField, 'Nome do arquivo'), '02 - Vidro fosco');
+    await tester.tap(find.text('Trocar capa'));
+    await settle(tester);
+    await shot(tester, '135-editar');
+    await tester.tap(find.text('Salvar'));
+    await settle(tester);
+    expect(find.textContaining('Sem a permissão do Android'), findsOneWidget);
+    no = false;
+    // A biblioteca volta com o título novo e outra capa.
+    change = (m) {
+      final song = (m['songs']! as List)[1] as Map<String, Object?>;
+      song['title'] = 'Vidro fosco';
+      song['modified'] = 77;
+      art[(2, 132)] = art[(5, 132)]!;
+      return m;
+    };
+    await tester.tap(find.text('Salvar'));
+    await settle(tester);
+    final saved = sent.lastWhere((c) => c.method == 'save').arguments as Map;
+    expect((saved['title'], saved['artist'], saved['name'], saved['old_title'], saved['noCover']), ('Vidro fosco', 'Lina Prado', '02 - Vidro fosco', 'Vidro', false));
+    expect(saved['cover'], art[(5, 132)]);
+    expect(find.textContaining('agora se chama “02 - Vidro fosco.mp3”'), findsOneWidget);
+    expect(find.text('Vidro fosco'), findsWidgets);
+    await shot(tester, '136-editada');
+
+    now = tags(locked: 'WMA: não dá.');
+    change = null;
+    Look.now.change(theme: LumeTheme.claro);
+    addTearDown(() => Look.now.change(theme: LumeTheme.preto));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await settle(tester);
+    await menu('Vidro fosco');
+    await tester.ensureVisible(find.text('Editar informações'));
+    await settle(tester);
+    await tester.tap(find.text('Editar informações'));
+    await settle(tester);
+    expect(find.textContaining('só o nome do arquivo'), findsOneWidget);
+    await shot(tester, '137-editar-claro');
+  });
+
+  testWidgets('trocar a imagem do álbum e a foto do artista', (tester) async {
+    await open(tester);
+    final photo = File('${Directory.systemTemp.createTempSync('lume').path}/foto.png')..writeAsBytesSync(art[(6, 1024)]!);
+    addTearDown(() => photo.parent.deleteSync(recursive: true));
+    bool? reply = true;
+    messenger.setMockMethodCallHandler(const MethodChannel('lume/edit'), (call) async {
+      sent.add(call);
+      return call.method.startsWith('pick') ? reply : null;
+    });
+    final s = shell(tester);
+    s.goTo(LumeTab.colecao);
+    await settle(tester);
+    await tester.longPress(find.text('Marés ao vivo').first);
+    await settle(tester);
+    expect(find.text('Voltar à capa original'), findsNothing);
+    change = (m) {
+      for (final a in (m['albums']! as List).cast<Map<String, Object?>>()) {
+        if (a['id'] == 100) a['picked'] = true;
+      }
+      for (final x in (m['songs']! as List).cast<Map<String, Object?>>()) {
+        if (x['albumId'] == 100) x['modified'] = 55;
+      }
+      for (final a in (m['artists']! as List).cast<Map<String, Object?>>()) {
+        if (a['name'] == 'Marés') a['photo'] = photo.path;
+      }
+      for (final id in [1, 4, 9, 11]) {
+        art[(id, 132)] = art[(6, 132)]!;
+        art[(id, 1024)] = art[(6, 1024)]!;
+        art[(id, 96)] = art[(6, 96)]!;
+      }
+      return m;
+    };
+    await tester.tap(find.text('Trocar imagem do álbum'));
+    await settle(tester);
+    expect((sent.last.arguments as Map)['album'], 100);
+    expect((sent.last.arguments as Map)['ids'], [1, 4, 9, 11]);
+    expect(find.text('Imagem do álbum trocada.'), findsOneWidget);
+    await shot(tester, '138-album-trocado');
+    s.openAlbum(100);
+    await settle(tester);
+    await shot(tester, '139-album-pagina');
+    await tester.tap(find.bySemanticsLabel('Mais opções').last);
+    await settle(tester);
+    await tester.tap(find.text('Voltar à capa original'));
+    await settle(tester);
+    expect(sent.last.method, 'clearAlbum');
+    s.openArtist('Marés');
+    for (var i = 0; i < 4; i++) {
+      await settle(tester);
+    }
+    await shot(tester, '140-artista');
+    await tester.tap(find.bySemanticsLabel('Mais opções').last);
+    await settle(tester);
+    expect(find.text('Tirar a foto escolhida'), findsOneWidget);
+    reply = false;
+    await tester.tap(find.text('Trocar foto do artista'));
+    await settle(tester);
+    expect(find.text('Não consegui usar essa imagem.'), findsOneWidget);
+    s.goTo(LumeTab.colecao);
+    Look.now.change(artists: true);
+    addTearDown(() => Look.now.change(artists: false));
+    for (var i = 0; i < 4; i++) {
+      await settle(tester);
+    }
+    await shot(tester, '141-artistas');
   });
 }

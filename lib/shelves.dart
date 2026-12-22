@@ -1,7 +1,7 @@
 import 'song.dart';
 
 class Album {
-  const Album({required this.id, required this.title, required this.artist, required this.year, required this.added, required this.words, required this.songs});
+  const Album({required this.id, required this.title, required this.artist, required this.year, required this.added, required this.words, required this.songs, this.picked = false});
 
   final int id;
   final String title;
@@ -10,12 +10,15 @@ class Album {
   final int added;
   final String words;
 
+  /// A capa é uma imagem escolhida no Lume, e não a dos arquivos.
+  final bool picked;
+
   /// Na ordem do disco.
   final List<Song> songs;
 }
 
 class Artist {
-  const Artist({required this.name, required this.words, required this.albums, required this.songs});
+  const Artist({required this.name, required this.words, required this.albums, required this.songs, this.photo});
 
   final String name;
   final String words;
@@ -24,7 +27,10 @@ class Artist {
   final List<Album> albums;
   final List<Song> songs;
 
-  /// A foto: a capa do álbum mais novo.
+  /// A foto escolhida, num arquivo do app.
+  final String? photo;
+
+  /// Sem [photo]: a capa do álbum mais novo.
   Song get face => (albums.firstOrNull?.songs ?? songs).first;
 }
 
@@ -81,6 +87,7 @@ class Shelves {
           added: m['added']! as int,
           words: m['words']! as String,
           songs: pick(m['songs']),
+          picked: m['picked'] == true,
         ),
     ];
     final byId = {for (final a in albums) a.id: a};
@@ -89,7 +96,7 @@ class Shelves {
       albums: albums,
       artists: [
         for (final m in list('artists'))
-          Artist(name: m['name']! as String, words: m['words']! as String, albums: [for (final id in m['albums']! as List<int>) ?byId[id]], songs: pick(m['songs'])),
+          Artist(name: m['name']! as String, words: m['words']! as String, albums: [for (final id in m['albums']! as List<int>) ?byId[id]], songs: pick(m['songs']), photo: m['photo'] as String?),
       ],
       folders: [for (final m in list('folders')) Folder(path: m['path']! as String, name: m['name']! as String, songs: pick(m['songs']))],
     );

@@ -161,7 +161,7 @@ class _ArtistStrip extends StatelessWidget {
             onTap: () => Shell.of(context).openArtist(artists[i].name),
             child: Column(
               children: [
-                SizedBox.square(dimension: 72, child: Cover(artists[i].face, radius: 999)),
+                SizedBox.square(dimension: 72, child: ArtistPhoto(artists[i])),
                 const SizedBox(height: 6),
                 Text(artists[i].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
               ],

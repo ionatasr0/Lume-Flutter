@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.IBinder
 import android.view.KeyEvent
 import androidx.core.graphics.scale
+import com.jonatas.lume_mini.ArtPicks
 import com.jonatas.lume_mini.ArtSource
 import com.jonatas.lume_mini.FloatingActivity
 import com.jonatas.lume_mini.MainActivity
@@ -36,6 +37,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -127,6 +129,12 @@ class PlaybackService : Service() {
         UserStore.init(this)
         OutputRoute.init(this)
         OndaPlayer.init(this)
+        scope.launch {
+            ArtPicks.changes.drop(1).collect {
+                coverKey = null
+                loadCover()
+            }
+        }
 
         val sessionId = OndaPlayer.audioSessionId
         equalizer = runCatching { Equalizer(0, sessionId) }.getOrNull()

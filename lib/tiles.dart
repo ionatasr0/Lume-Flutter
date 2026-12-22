@@ -1,8 +1,11 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 
 import 'library.dart';
+import 'menu.dart';
+import 'pictures.dart';
 import 'player.dart';
 import 'shell.dart';
 import 'shelves.dart';
@@ -24,6 +27,7 @@ class WallTile extends StatelessWidget {
     final c = context.c;
     return Tap(
       onTap: () => Shell.of(context).openAlbum(album.id),
+      onLongPress: () => pageMenu(context, albumPicture(Shell.of(context), album)),
       press: 0.96,
       ripple: false,
       child: Column(
@@ -72,17 +76,34 @@ class ArtistTile extends StatelessWidget {
     final c = context.c;
     return Tap(
       onTap: () => Shell.of(context).openArtist(artist.name),
+      onLongPress: () => pageMenu(context, artistPicture(Shell.of(context), artist)),
       press: 0.96,
       ripple: false,
       child: Column(
         children: [
-          AspectRatio(aspectRatio: 1, child: Cover(artist.face, px: Library.tile, radius: 999)),
+          AspectRatio(aspectRatio: 1, child: ArtistPhoto(artist)),
           const SizedBox(height: 8),
           Text(artist.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: c.body.copyWith(fontSize: 13)),
           Text(plural(artist.songs.length, 'música', 'músicas'), maxLines: 1, style: c.tiny),
         ],
       ),
     );
+  }
+}
+
+/// A foto escolhida; sem ela, a capa do álbum mais novo.
+class ArtistPhoto extends StatelessWidget {
+  const ArtistPhoto(this.artist, {super.key});
+
+  final Artist artist;
+
+  @override
+  Widget build(BuildContext context) {
+    final cover = Cover(artist.face, px: Library.tile, radius: 999);
+    final photo = artist.photo;
+    return photo == null
+        ? cover
+        : ClipOval(child: Image.file(File(photo), fit: BoxFit.cover, width: double.infinity, height: double.infinity, cacheWidth: Library.tile, gaplessPlayback: true, excludeFromSemantics: true, frameBuilder: (_, child, frame, _) => frame == null ? cover : child, errorBuilder: (_, _, _) => cover));
   }
 }
 

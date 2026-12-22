@@ -10,3 +10,5 @@ cp android_overlay/AndroidManifest.xml $main/AndroidManifest.xml
 cp -r android_overlay/kotlin android_overlay/cpp android_overlay/assets $main/
 cp -r android_overlay/res/. $main/res/
 cp android_overlay/app/* android/app/
+mkdir -p android/app/src/test
+cp -r android_overlay/test/. android/app/src/test/

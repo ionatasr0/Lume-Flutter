@@ -29,7 +29,7 @@ class Cover extends StatefulWidget {
   State<Cover> createState() => _CoverState();
 }
 
-class _CoverState extends State<Cover> with SingleTickerProviderStateMixin {
+class _CoverState extends State<Cover> with TickerProviderStateMixin {
   Uint8List? _bytes;
   bool _empty = false;
   ArtTicket? _ticket;
@@ -47,7 +47,7 @@ class _CoverState extends State<Cover> with SingleTickerProviderStateMixin {
   @override
   void didUpdateWidget(Cover old) {
     super.didUpdateWidget(old);
-    if (old.song.id == widget.song.id && old.px == widget.px) return;
+    if (old.song.id == widget.song.id && old.song.modified == widget.song.modified && old.px == widget.px) return;
     _forget();
     _load();
   }

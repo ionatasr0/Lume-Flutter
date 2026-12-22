@@ -12,7 +12,7 @@ import 'widgets.dart';
 /// "Adicionar à playlist": escolhe uma ou cria outra já com a música dentro.
 Future<void> pickPlaylist(ShellState shell, Song song) async {
   final context = shell.context;
-  if (Playlists.all.value.isEmpty) return _createWith(context, song);
+  if (Playlists.all.value.isEmpty) return createPlaylistWith(context, song);
   final store = shell.widget.store;
   final id = await showDialog<int>(
     context: context,
@@ -61,7 +61,11 @@ Future<void> pickPlaylist(ShellState shell, Song song) async {
     ),
   );
   if (id == null || !context.mounted) return;
-  if (id == 0) return _createWith(context, song);
+  if (id == 0) return createPlaylistWith(context, song);
+  await addToPlaylist(context, id, song);
+}
+
+Future<void> addToPlaylist(BuildContext context, int id, Song song) async {
   final p = Playlists.find(id);
   if (p == null) return;
   if (p.ids.contains(song.id)) return say(context, '“${song.title}” já está em “${p.name}”.');
@@ -69,7 +73,7 @@ Future<void> pickPlaylist(ShellState shell, Song song) async {
   if (context.mounted) say(context, 'Adicionada a “${p.name}”.', undo: () => Playlists.remove(id, [song.id]));
 }
 
-Future<void> _createWith(BuildContext context, Song song) async {
+Future<void> createPlaylistWith(BuildContext context, Song song) async {
   final name = await askName(context, 'Nova playlist', confirm: 'Criar');
   if (name == null) return;
   final id = await Playlists.save(name: name, ids: [song.id]);

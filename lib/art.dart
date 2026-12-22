@@ -42,8 +42,12 @@ class Artwork {
   static Size coverSize = const Size(1080, 1080);
 
   static Future<Baked> cover(Song song) =>
-      _covers.get(song.id, () => _bakeCover(song, Library.art(song, 1024), coverSize, const [0, 0.07, 0.7, 1], const [_clear, _full, _full, _clear]));
-  static Future<Baked> backdrop(Song song) => _backdrops.get(song.id, () => _bakeBackdrop(song));
+      _covers.get(_key(song), () => _bakeCover(song, Library.art(song, 1024), coverSize, const [0, 0.07, 0.7, 1], const [_clear, _full, _full, _clear]));
+  /// Com [file], a foto escolhida no lugar da capa da música.
+  static Future<Baked> backdrop(Song song, {String? file}) => _backdrops.get(file ?? _key(song), () => _bakeBackdrop(song, file));
+
+  /// A mesma música com outra capa é outra imagem.
+  static Object _key(Song song) => (song.id, song.modified);
 
   /// A capa do alto de um álbum, artista ou pasta: só a borda de baixo se dissolve. Com [mix], um
   /// quadrado de quatro capas dessas músicas. Com [file], a foto escolhida para a playlist.
@@ -51,8 +55,8 @@ class Artwork {
     final side = min(coverSize.width, 800.0);
     Future<Baked> make(Future<Uint8List?> art) => _bakeCover(song, art, Size.square(side), const [0, 0.8, 1], const [_full, _full, _clear]);
     if (file != null) return _heroes.get(file, () => make(File(file).readAsBytes().then<Uint8List?>((b) => b).catchError((Object _) => null)));
-    if (mix == null) return _heroes.get(song.id, () => make(Library.art(song, 1024)));
-    return _heroes.get(mix.take(24).map((s) => s.id).join(','), () => make(Library.mosaic(mix)));
+    if (mix == null) return _heroes.get(_key(song), () => make(Library.art(song, 1024)));
+    return _heroes.get(Library.mosaicKey(mix), () => make(Library.mosaic(mix)));
   }
 
   static const _clear = Color(0x00000000);
@@ -102,8 +106,8 @@ class Artwork {
     return (songId: song.id, image: image, tone: null);
   }
 
-  static Future<Baked> _bakeBackdrop(Song song) async {
-    final ready = await Library.backdrop(song);
+  static Future<Baked> _bakeBackdrop(Song song, String? file) async {
+    final ready = await Library.backdrop(song, file: file);
     if (ready != null) {
       final image = await _open(ready.png);
       if (image != null) return (songId: song.id, image: image, tone: Color(ready.tone));
@@ -194,14 +198,14 @@ class _ArtFaderState extends State<ArtFader> with SingleTickerProviderStateMixin
   @override
   void didUpdateWidget(ArtFader old) {
     super.didUpdateWidget(old);
-    if (old.song.id != widget.song.id || old.token != widget.token) _load();
+    if (old.song.id != widget.song.id || old.song.modified != widget.song.modified || old.token != widget.token) _load();
   }
 
   Future<void> _load() async {
-    final id = widget.song.id;
+    final song = widget.song;
     final token = widget.token;
     final baked = await widget.load(widget.song);
-    if (!mounted || id != widget.song.id || token != widget.token) return;
+    if (!mounted || song.id != widget.song.id || song.modified != widget.song.modified || token != widget.token) return;
     setState(() {
       _old?.dispose();
       _old = _new;
