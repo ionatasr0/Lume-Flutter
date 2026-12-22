@@ -371,15 +371,30 @@ class Pill extends StatelessWidget {
 
 /// Título de aba (Coleção, Pastas) com as ações à direita.
 class TabHeader extends StatelessWidget {
-  const TabHeader(this.title, {super.key, required this.actions});
+  const TabHeader(this.title, {super.key, this.note, required this.actions});
 
   final String title;
+
+  /// Linha miúda embaixo do nome, como a contagem de faixas.
+  final String? note;
   final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-        child: Row(children: [Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.c.pageTitle)), ...actions]),
+        child: Row(children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.c.pageTitle),
+                if (note case final note?) Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.c.small),
+              ],
+            ),
+          ),
+          ...actions,
+        ]),
       );
 }
 
