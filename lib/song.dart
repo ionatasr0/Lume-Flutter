@@ -1,3 +1,5 @@
+const unknownArtist = 'Artista desconhecido';
+
 /// Uma música do aparelho.
 class Song {
   const Song({
@@ -14,8 +16,8 @@ class Song {
     this.lossless = false,
     this.added = 0,
     this.year = 0,
-    this.folder = '',
-    this.folderName = '',
+    this.track = 0,
+    this.bytes = 0,
     this.words = '',
   });
 
@@ -35,8 +37,12 @@ class Song {
   final bool lossless;
   final int added;
   final int year;
-  final String folder;
-  final String folderName;
+
+  /// Número no disco; 0 se o arquivo não diz.
+  final int track;
+
+  /// Tamanho do arquivo.
+  final int bytes;
 
   /// Título, artista e álbum em minúsculas e sem acento, para a busca.
   final String words;
@@ -48,7 +54,7 @@ class Song {
     return Song(
       id: (m['id'] as num).toInt(),
       title: (m['title'] as String?) ?? 'Sem título',
-      artist: artist.isEmpty || artist == '<unknown>' ? 'Artista desconhecido' : artist,
+      artist: artist.isEmpty || artist == '<unknown>' ? unknownArtist : artist,
       albumId: (m['albumId'] as num?)?.toInt() ?? 0,
       durationMs: (m['durationMs'] as num?)?.toInt() ?? 0,
       album: (m['album'] as String?) ?? '',
@@ -59,8 +65,8 @@ class Song {
       lossless: m['lossless'] == true,
       added: (m['added'] as num?)?.toInt() ?? 0,
       year: (m['year'] as num?)?.toInt() ?? 0,
-      folder: (m['folder'] as String?) ?? '',
-      folderName: (m['folderName'] as String?) ?? '',
+      track: (m['track'] as num?)?.toInt() ?? 0,
+      bytes: (m['bytes'] as num?)?.toInt() ?? 0,
       words: (m['words'] as String?) ?? '',
     );
   }
@@ -122,6 +128,20 @@ String shortOutput(String name) {
   final rest = name.substring(space + 1).trim();
   return _brands.contains(name.substring(0, space).toLowerCase()) && rest.length >= 4 ? rest : name;
 }
+
+/// "3 h 05 min" ou "42 min".
+String long(Duration d) => d.inHours > 0 ? '${d.inHours} h ${(d.inMinutes % 60).toString().padLeft(2, '0')} min' : '${d.inMinutes} min';
+
+Duration total(Iterable<Song> songs) => Duration(milliseconds: songs.fold(0, (sum, s) => sum + s.durationMs));
+
+/// "1,4 GB", "320 MB".
+String size(int bytes) => bytes <= 0
+    ? '—'
+    : bytes >= 1 << 30
+        ? '${(bytes / (1 << 30)).toStringAsFixed(1).replaceAll('.', ',')} GB'
+        : bytes >= 1 << 20
+            ? '${(bytes / (1 << 20)).round()} MB'
+            : '${bytes ~/ 1024} KB';
 
 String plural(int n, String one, String many) => '$n ${n == 1 ? one : many}';
 

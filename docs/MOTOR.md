@@ -26,3 +26,5 @@ O pacote `com.interbus.ondaplayer.engine` não pode mudar de nome: o C++ procura
 - `playback/Playback.kt`: sem os três imports do Compose. `playback/Estado.kt` (novo) guarda os valores no lugar dele.
 
 Para conferir: `diff -r` entre as pastas acima e as do Lume no commit indicado.
+
+Álbuns, artistas e pastas também são agrupados pelo `data/Library.kt` do Lume; `Shelves.kt` só entrega o resultado para a tela.

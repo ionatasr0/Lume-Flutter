@@ -3,14 +3,17 @@ import 'package:flutter/material.dart';
 import 'dock.dart';
 import 'icons.dart';
 import 'player.dart';
+import 'shell.dart';
+import 'shelves.dart';
 import 'song.dart';
 import 'song_row.dart';
 import 'song_store.dart';
 import 'theme.dart';
+import 'tiles.dart';
 import 'tracks_screen.dart';
 import 'widgets.dart';
 
-/// Busca por título, artista ou álbum, sem ligar para acento.
+/// Busca de artistas, álbuns e músicas, sem ligar para acento.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key, required this.player, required this.store});
 
@@ -25,12 +28,17 @@ class _SearchScreenState extends State<SearchScreen> {
   final _text = TextEditingController();
   String _query = '';
   List<Song> _found = const [];
+  List<Album> _albums = const [];
+  List<Artist> _artists = const [];
 
   void _search(String text) {
     final q = fold(text.trim());
     setState(() {
       _query = text.trim();
-      _found = q.isEmpty ? const [] : widget.store.songs.where((s) => s.words.contains(q)).take(60).toList();
+      final shelves = q.isEmpty ? Shelves() : widget.store.shelves;
+      _found = shelves.songs.where((s) => s.words.contains(q)).take(60).toList();
+      _albums = shelves.albums.where((a) => a.words.contains(q)).take(20).toList();
+      _artists = shelves.artists.where((a) => a.words.contains(q)).take(20).toList();
     });
   }
 
@@ -93,8 +101,16 @@ class _SearchScreenState extends State<SearchScreen> {
               builder: (context, physics) => CustomScrollView(
                 physics: physics,
                 slivers: [
+                  if (_artists.isNotEmpty) ...[
+                    _header(c, 'Artistas', 12),
+                    SliverToBoxAdapter(child: _ArtistStrip(_artists)),
+                  ],
+                  if (_albums.isNotEmpty) ...[
+                    _header(c, 'Álbuns', 12),
+                    SliverToBoxAdapter(child: AlbumStrip(_albums, width: 120)),
+                  ],
                   if (_found.isNotEmpty) ...[
-                    SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(20, 20, 20, 6), child: Text('Músicas', style: c.button))),
+                    _header(c, 'Músicas', 6),
                     SliverFixedExtentList.builder(
                       itemExtent: SongRow.heightOf(context) + 4,
                       itemCount: _found.length,
@@ -108,7 +124,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         },
                       ),
                     ),
-                  ] else if (_query.isNotEmpty)
+                  ] else if (_query.isNotEmpty && _albums.isEmpty && _artists.isEmpty)
                     SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(24), child: Text('Nada encontrado para “$_query”.', style: c.small))),
                   SliverToBoxAdapter(child: SizedBox(height: keyboard > dock ? keyboard : dock)),
                 ],
@@ -116,6 +132,42 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _header(Palette c, String title, double bottom) =>
+      SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(20, 20, 20, bottom), child: Text(title, style: c.button)));
+}
+
+class _ArtistStrip extends StatelessWidget {
+  const _ArtistStrip(this.artists);
+
+  final List<Artist> artists;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = context.c.tiny.copyWith(color: context.c.text);
+    return SizedBox(
+      height: 72 + 6 + lineHeight(context, style),
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        itemCount: artists.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        itemBuilder: (context, i) => SizedBox(
+          width: 84,
+          child: Tap(
+            onTap: () => Shell.of(context).openArtist(artists[i].name),
+            child: Column(
+              children: [
+                SizedBox.square(dimension: 72, child: Cover(artists[i].face, radius: 999)),
+                const SizedBox(height: 6),
+                Text(artists[i].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

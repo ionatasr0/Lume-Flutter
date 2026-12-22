@@ -229,9 +229,10 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
             child: Stack(
               children: [
                 Positioned(left: flat ? 0 : 18, right: flat ? 0 : 18, top: flat ? 0 : null, bottom: flat ? null : 0, child: RepaintBoundary(child: progress)),
+                // A altura é fixa: letra maior que isso não caberia.
                 Padding(
                   padding: EdgeInsets.only(left: flat ? 16 : 10, right: 6),
-                  child: ListenableBuilder(listenable: player, builder: (context, _) => _content(context, color)),
+                  child: ListenableBuilder(listenable: player, builder: (context, _) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.4, child: Builder(builder: (context) => _content(context, color)))),
                 ),
               ],
             ),

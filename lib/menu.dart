@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'icons.dart';
 import 'player.dart';
+import 'shell.dart';
 import 'song.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -187,10 +188,13 @@ class MenuSegments extends StatelessWidget {
 
 /// Lista, 2×2, 3×3 ou 4×4, com o desenho de cada um.
 class MenuGrids extends StatelessWidget {
-  const MenuGrids(this.selected, this.onPick, {super.key});
+  const MenuGrids(this.selected, this.onPick, {super.key, this.from = 1});
 
   final int selected;
   final ValueChanged<int> onPick;
+
+  /// Capas só existem em grade: aí começa em 2.
+  final int from;
 
   @override
   Widget build(BuildContext context) {
@@ -198,7 +202,7 @@ class MenuGrids extends StatelessWidget {
     return Row(
       spacing: 6,
       children: [
-        for (var n = 1; n <= 4; n++)
+        for (var n = from; n <= 4; n++)
           Expanded(
             child: Semantics(
               selected: n == selected,
@@ -255,8 +259,9 @@ class _GridPainter extends CustomPainter {
   bool shouldRepaint(_GridPainter old) => old.n != n || old.color != color;
 }
 
-/// Opções de uma faixa: as ações rápidas do Lume. O resto do menu chega com as telas de cada coisa.
+/// Opções de uma faixa: as ações rápidas do Lume e os caminhos para o álbum e o artista.
 void trackMenu(BuildContext anchor, LumePlayer player, Song song) {
+  final shell = Shell.of(anchor);
   showLumeMenu(anchor, (context) {
     final c = context.c;
     Widget quick(String label, Glyph glyph, VoidCallback run, {bool on = false}) => Expanded(
@@ -281,13 +286,41 @@ void trackMenu(BuildContext anchor, LumePlayer player, Song song) {
           ),
         );
     final liked = player.favorites.value.contains(song.id);
-    return Row(
-      spacing: 4,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        quick('A seguir', Glyphs.playNext, () => player.playNext(song)),
-        quick('Fila', Glyphs.addQueue, () => player.addToQueue(song)),
-        quick(liked ? 'Favorita' : 'Favoritar', liked ? Glyphs.heartFilled : Glyphs.heart, () => player.favorite(song), on: liked),
+        Row(
+          spacing: 4,
+          children: [
+            quick('A seguir', Glyphs.playNext, () => player.playNext([song])),
+            quick('Fila', Glyphs.addQueue, () => player.addToQueue([song])),
+            quick(liked ? 'Favorita' : 'Favoritar', liked ? Glyphs.heartFilled : Glyphs.heart, () => player.favorite(song), on: liked),
+          ],
+        ),
+        const SizedBox(height: 4),
+        ...placeItems(context, shell, song),
       ],
     );
   });
+}
+
+/// "Ir para o álbum" e "Ir para o artista", para qualquer menu de música.
+List<Widget> placeItems(BuildContext context, ShellState shell, Song song) {
+  void go(VoidCallback open) {
+    Navigator.pop(context);
+    open();
+  }
+
+  return [
+    MenuItem('Ir para o álbum', Glyphs.disc, () => go(() => shell.openAlbum(song.albumId))),
+    MenuItem('Ir para o artista', Glyphs.person, () => go(() => shell.openArtist(song.artist))),
+  ];
+}
+
+class MenuDivider extends StatelessWidget {
+  const MenuDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      Container(height: 1, margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), color: context.c.text.withValues(alpha: 0.10));
 }

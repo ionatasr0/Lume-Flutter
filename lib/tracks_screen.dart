@@ -7,9 +7,10 @@ import 'look.dart';
 import 'menu.dart';
 import 'motion.dart';
 import 'player.dart';
-import 'search_screen.dart';
 import 'settings_screen.dart';
+import 'order.dart';
 import 'shell.dart';
+import 'shelves.dart';
 import 'song.dart';
 import 'song_row.dart';
 import 'song_store.dart';
@@ -62,7 +63,7 @@ class _TracksScreenState extends State<TracksScreen> with SingleTickerProviderSt
     final from = (songs, _folder, sort, descending);
     if (from == _madeFrom) return _made;
     _madeFrom = from;
-    return _made = arrange(_folder == null ? songs : [for (final s in songs) if (s.folder == _folder) s], sort, descending: descending);
+    return _made = arrange(_folder == null ? songs : widget.store.shelves.folder(_folder!)?.songs ?? const [], sort, descending: descending);
   }
 
   @override
@@ -80,9 +81,9 @@ class _TracksScreenState extends State<TracksScreen> with SingleTickerProviderSt
   }
 
   Widget _library(BuildContext context) {
-    final songs = _arranged();
-    final folders = widget.store.folders;
+    final folders = widget.store.shelves.biggest;
     if (_folder != null && folders.every((f) => f.path != _folder)) _folder = null;
+    final songs = _arranged();
     final from = folders.where((f) => f.path == _folder).firstOrNull?.name ?? 'Todas as músicas';
     final columns = Look.now.columns;
 
@@ -128,21 +129,15 @@ class _TracksScreenState extends State<TracksScreen> with SingleTickerProviderSt
             sliver: SliverToBoxAdapter(
               child: enter(
                 0,
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text('Faixas', maxLines: 1, overflow: TextOverflow.ellipsis, style: context.c.pageTitle)),
-                      Btn(Glyphs.search, 'Buscar', () => Shell.of(context).openPage(SearchScreen(player: widget.player, store: widget.store)), iconSize: 22),
-                      Btn(Glyphs.sliders, 'Ajustes', () => Shell.of(context).openPage(SettingsScreen(player: widget.player, store: widget.store)), iconSize: 22),
-                    ],
-                  ),
-                ),
+                TabHeader('Faixas', actions: [
+                  Btn(Glyphs.search, 'Buscar', Shell.of(context).openSearch, iconSize: 22),
+                  Btn(Glyphs.sliders, 'Ajustes', () => Shell.of(context).openPage('ajustes', SettingsScreen(player: widget.player, store: widget.store)), iconSize: 22),
+                ]),
               ),
             ),
           ),
           if (songs.isEmpty && widget.store.songs.isEmpty)
-            const SliverToBoxAdapter(child: _Empty())
+            const SliverToBoxAdapter(child: EmptyLibrary())
           else
             SliverToBoxAdapter(
               child: enter(
@@ -160,7 +155,7 @@ class _TracksScreenState extends State<TracksScreen> with SingleTickerProviderSt
                           Btn(Glyphs.shuffle, 'Aleatório', () => widget.player.playSongs(songs, shuffle: true, from: from), bg: context.c.surface2),
                           const Spacer(),
                           Builder(
-                            builder: (context) => TextAction('Organizar', () => _organize(context), glyph: columns == 1 ? Glyphs.rows : Glyphs.grid),
+                            builder: (context) => TextAction('Organizar', () => organizeMenu(context, columns: () => Look.now.columns, onColumns: (n) => Look.now.change(columns: n)), glyph: columns == 1 ? Glyphs.rows : Glyphs.grid),
                           ),
                         ],
                       ),
@@ -177,25 +172,8 @@ class _TracksScreenState extends State<TracksScreen> with SingleTickerProviderSt
   }
 }
 
-/// A lista na ordem escolhida. Nome ignora traços e aspas do começo, como no Lume.
-List<Song> arrange(List<Song> songs, SongSort sort, {required bool descending}) {
-  final names = <int, String>{};
-  String name(Song s) => names[s.id] ??= s.title.toLowerCase().replaceFirst(RegExp(r'''^[- "'(]+'''), '');
-  // A posição original desempata: a ordenação do Dart não garante isso sozinha.
-  final order = List.generate(songs.length, (i) => i);
-  order.sort((a, b) {
-    final by = switch (sort) {
-      SongSort.nome => name(songs[a]).compareTo(name(songs[b])),
-      SongSort.recentes => songs[a].added.compareTo(songs[b].added),
-      SongSort.ano => songs[a].year.compareTo(songs[b].year),
-    };
-    return by != 0 ? by : a.compareTo(b);
-  });
-  return [for (final i in descending ? order.reversed : order) songs[i]];
-}
-
 /// O menu fica aberto enquanto se escolhe, para combinar ordem e visual de uma vez.
-void _organize(BuildContext anchor) => showLumeMenu(
+void organizeMenu(BuildContext anchor, {required int Function() columns, required ValueChanged<int> onColumns, int from = 1}) => showLumeMenu(
       anchor,
       (context) => ListenableBuilder(
         listenable: Look.now,
@@ -214,7 +192,7 @@ void _organize(BuildContext anchor) => showLumeMenu(
               const SizedBox(height: 6),
               MenuSegments(const ['Crescente', 'Decrescente'], look.descending ? 1 : 0, (i) => look.change(descending: i == 1)),
               const MenuLabel('Visual'),
-              MenuGrids(look.columns, (n) => look.change(columns: n)),
+              MenuGrids(columns(), onColumns, from: from),
             ],
           );
         },
@@ -264,7 +242,7 @@ class _RollingState extends State<Rolling> {
 class _FolderTabs extends StatelessWidget {
   const _FolderTabs(this.folders, this.current, this.onPick);
 
-  final List<({String path, String name})> folders;
+  final List<Folder> folders;
   final String? current;
   final ValueChanged<String?> onPick;
 
@@ -315,8 +293,8 @@ class _FolderTabs extends StatelessWidget {
   }
 }
 
-class _Empty extends StatelessWidget {
-  const _Empty();
+class EmptyLibrary extends StatelessWidget {
+  const EmptyLibrary({super.key});
 
   @override
   Widget build(BuildContext context) => Padding(

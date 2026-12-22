@@ -33,14 +33,28 @@ typedef Baked = ({int songId, ui.Image image, Color? tone});
 /// A capa já sai com as bordas dissolvidas e o fundo já sai desfocado: durante as animações a GPU só
 /// estica imagens prontas, sem máscara nem desfoque refeitos a cada quadro.
 class Artwork {
-  static final _covers = _Shelf((song) => _bakeCover(song, coverSize));
-  static final _backdrops = _Shelf(_bakeBackdrop);
+  static final _covers = _Shelf(3);
+  static final _heroes = _Shelf(2);
+  static final _backdrops = _Shelf(6);
 
   /// Tamanho da capa do player em pixels de verdade; a tela informa antes de pedir.
   static Size coverSize = const Size(1080, 1080);
 
-  static Future<Baked> cover(Song song) => _covers.get(song);
-  static Future<Baked> backdrop(Song song) => _backdrops.get(song);
+  static Future<Baked> cover(Song song) =>
+      _covers.get(song.id, () => _bakeCover(song, Library.art(song, 1024), coverSize, const [0, 0.07, 0.7, 1], const [_clear, _full, _full, _clear]));
+  static Future<Baked> backdrop(Song song) => _backdrops.get(song.id, () => _bakeBackdrop(song));
+
+  /// A capa do alto de um álbum, artista ou pasta: só a borda de baixo se dissolve. Com [mix], um
+  /// quadrado de quatro capas dessas músicas.
+  static Future<Baked> hero(Song song, {List<Song>? mix}) {
+    final side = min(coverSize.width, 800.0);
+    Future<Baked> make(Future<Uint8List?> art) => _bakeCover(song, art, Size.square(side), const [0, 0.8, 1], const [_full, _full, _clear]);
+    if (mix == null) return _heroes.get(song.id, () => make(Library.art(song, 1024)));
+    return _heroes.get(mix.take(24).map((s) => s.id).join(','), () => make(Library.mosaic(mix)));
+  }
+
+  static const _clear = Color(0x00000000);
+  static const _full = Color(0xFF000000);
 
   /// Capa e fundo de quem vai aparecer, para o player abrir com tudo no lugar.
   static void prepare(Song song) {
@@ -51,11 +65,12 @@ class Artwork {
   /// O Android avisou que falta memória. O que está na tela tem cópia própria e continua lá.
   static void forget() {
     _covers.clear();
+    _heroes.clear();
     _backdrops.clear();
   }
 
-  static Future<Baked> _bakeCover(Song song, Size size) async {
-    final bytes = await Library.art(song, 1024);
+  static Future<Baked> _bakeCover(Song song, Future<Uint8List?> loading, Size size, List<double> stops, List<Color> fade) async {
+    final bytes = await loading;
     final art = bytes == null ? null : await _open(bytes);
     final image = await _record(size, (canvas) {
       final area = Offset.zero & size;
@@ -71,17 +86,12 @@ class Artwork {
         Glyphs.note.paint(canvas, side, Colors.white.withValues(alpha: 0.45));
         canvas.translate(-(size.width - side) / 2, -(size.height - side) / 2);
       }
-      // Só uma faixa curta no alto e o terço de baixo se dissolvem no fundo.
+      // As bordas se dissolvem no fundo.
       canvas.drawRect(
         area,
         Paint()
           ..blendMode = BlendMode.dstIn
-          ..shader = const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: [0, 0.07, 0.7, 1],
-            colors: [Color(0x00000000), Color(0xFF000000), Color(0xFF000000), Color(0x00000000)],
-          ).createShader(area),
+          ..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: stops, colors: fade).createShader(area),
       );
       canvas.restore();
     });
@@ -121,18 +131,18 @@ class Artwork {
   }
 }
 
-/// Guarda as três últimas (a atual, a próxima e a anterior).
+/// Guarda as últimas [_most] imagens prontas.
 class _Shelf {
-  _Shelf(this._make);
+  _Shelf(this._most);
 
-  final Future<Baked> Function(Song) _make;
-  final _ready = LinkedHashMap<int, Future<Baked>>();
+  final int _most;
+  final _ready = LinkedHashMap<Object, Future<Baked>>();
 
-  Future<Baked> get(Song song) {
-    final future = _ready.remove(song.id) ?? _make(song);
-    _ready[song.id] = future;
+  Future<Baked> get(Object key, Future<Baked> Function() make) {
+    final future = _ready.remove(key) ?? make();
+    _ready[key] = future;
     // Quem pediu copia antes de qualquer descarte: os avisos saem na ordem em que foram pedidos.
-    if (_ready.length > 3) _ready.remove(_ready.keys.first)!.then((old) => old.image.dispose());
+    if (_ready.length > _most) _ready.remove(_ready.keys.first)!.then((old) => old.image.dispose());
     return future;
   }
 
@@ -147,11 +157,17 @@ class _Shelf {
 /// Mostra a imagem pronta de uma faixa. Trocou a música, a nova surge por cima da antiga; enquanto
 /// ela não chega, a antiga fica.
 class ArtFader extends StatefulWidget {
-  const ArtFader({super.key, required this.song, required this.load, required this.duration, this.solid = false, this.onShown});
+  const ArtFader({super.key, required this.song, required this.load, required this.duration, this.token, this.solid = false, this.appear = false, this.onShown});
 
   final Song song;
   final Future<Baked> Function(Song) load;
   final Duration duration;
+
+  /// Mudou, carrega de novo, mesmo com a mesma [song] (o mosaico de uma pasta reordenada).
+  final Object? token;
+
+  /// A primeira imagem também surge aos poucos, em vez de já estar lá.
+  final bool appear;
 
   /// Imagem sem transparência: a antiga fica inteira embaixo até o fim, sem escurecer no meio.
   final bool solid;
@@ -175,20 +191,21 @@ class _ArtFaderState extends State<ArtFader> with SingleTickerProviderStateMixin
   @override
   void didUpdateWidget(ArtFader old) {
     super.didUpdateWidget(old);
-    if (old.song.id != widget.song.id) _load();
+    if (old.song.id != widget.song.id || old.token != widget.token) _load();
   }
 
   Future<void> _load() async {
     final id = widget.song.id;
+    final token = widget.token;
     final baked = await widget.load(widget.song);
-    if (!mounted || id != widget.song.id) return;
+    if (!mounted || id != widget.song.id || token != widget.token) return;
     setState(() {
       _old?.dispose();
       _old = _new;
       _new = baked.image.clone();
     });
     widget.onShown?.call(baked);
-    await _fade.forward(from: _old == null ? 1 : 0).orCancel.catchError((Object _) {});
+    await _fade.forward(from: _old == null && !widget.appear ? 1 : 0).orCancel.catchError((Object _) {});
     if (!mounted || !_fade.isCompleted || _old == null) return;
     setState(() {
       _old!.dispose();

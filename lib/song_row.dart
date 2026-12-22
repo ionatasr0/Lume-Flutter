@@ -32,15 +32,19 @@ class Playing extends StatelessWidget {
 
 /// Linha de música. Tocar toca a partir dela; segurar ou ⋮ abre as opções.
 class SongRow extends StatelessWidget {
-  const SongRow({super.key, required this.player, required this.song, required this.onTap});
+  const SongRow({super.key, required this.player, required this.song, required this.onTap, this.number});
 
   final LumePlayer player;
   final Song song;
   final VoidCallback onTap;
 
-  static double heightOf(BuildContext context) {
+  /// Nos álbuns: o número no lugar da capa, e sem repetir o artista.
+  final int? number;
+
+  static double heightOf(BuildContext context, {bool numbered = false}) {
     final lines = lineHeight(context, context.c.body) + lineHeight(context, context.c.tiny);
-    return (lines > 46 ? lines : 46) + 12;
+    final least = numbered ? 44.0 : 46.0;
+    return (lines > least ? lines : least) + (numbered ? 16 : 12);
   }
 
   @override
@@ -65,7 +69,15 @@ class SongRow extends StatelessWidget {
             padding: const EdgeInsets.only(left: 8),
             child: Row(
               children: [
-                SizedBox.square(dimension: 46, child: Cover(song)),
+                if (number == null)
+                  SizedBox.square(dimension: 46, child: Cover(song))
+                else
+                  Playing(
+                    player: player,
+                    song: song,
+                    builder: (context, on, _) =>
+                        SizedBox(width: 28, child: Text('$number', maxLines: 1, softWrap: false, style: c.small.copyWith(color: Color.lerp(c.muted, c.accentOnBg, on)))),
+                  ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -82,7 +94,7 @@ class SongRow extends StatelessWidget {
                           style: on == 0 ? c.body : c.body.copyWith(color: Color.lerp(c.text, c.accentOnBg, on)),
                         ),
                       ),
-                      Text('${song.artist} · ${clock(Duration(milliseconds: song.durationMs))}', maxLines: 1, overflow: TextOverflow.ellipsis, style: c.tiny),
+                      Text([if (number == null) song.artist, clock(Duration(milliseconds: song.durationMs))].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: c.tiny),
                     ],
                   ),
                 ),

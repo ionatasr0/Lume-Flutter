@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'art.dart';
 import 'icons.dart';
 import 'player.dart';
+import 'queue_list.dart';
 import 'slide.dart';
 import 'song.dart';
 import 'theme.dart';
@@ -10,11 +11,27 @@ import 'tracks_screen.dart';
 import 'widgets.dart';
 
 /// A fila: tocando agora e "A seguir", com arrastar para mudar a ordem.
-class QueueScreen extends StatelessWidget {
+class QueueScreen extends StatefulWidget {
   const QueueScreen({super.key, required this.player, required this.slide});
 
   final LumePlayer player;
   final Slide slide;
+
+  @override
+  State<QueueScreen> createState() => _QueueScreenState();
+}
+
+class _QueueScreenState extends State<QueueScreen> {
+  LumePlayer get player => widget.player;
+  Slide get slide => widget.slide;
+
+  final _drag = ValueNotifier(QueueDrag.none);
+
+  @override
+  void dispose() {
+    _drag.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Material(
@@ -98,7 +115,7 @@ class QueueScreen extends StatelessWidget {
                         children: [
                           Text('A seguir', style: c.title.copyWith(fontSize: 21)),
                           Text(
-                            [if (player.origin.isNotEmpty) 'de ${player.origin}', plural(upcoming.length, 'faixa', 'faixas'), if (total > Duration.zero) _long(total)].join(' · '),
+                            [if (player.origin.isNotEmpty) 'de ${player.origin}', plural(upcoming.length, 'faixa', 'faixas'), if (total > Duration.zero) long(total)].join(' · '),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: c.tiny,
@@ -118,13 +135,29 @@ class QueueScreen extends StatelessWidget {
                   ],
                 ),
               ),
+              if (upcoming.length > 1)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        const TextSpan(text: 'Segure '),
+                        WidgetSpan(alignment: PlaceholderAlignment.middle, child: Drawn(Glyphs.grip, size: 14, color: c.muted)),
+                        const TextSpan(text: ' e arraste para mudar a ordem, ou até Tocando agora para tocar na hora. Toque longo: tocar a seguir.'),
+                      ],
+                    ),
+                    style: c.tiny,
+                  ),
+                ),
               Expanded(
                 child: upcoming.isEmpty
                     ? Padding(
                         padding: const EdgeInsets.only(top: 24),
                         child: Text('A fila está vazia. Use “A seguir” ou “Fila” no menu ⋮ de qualquer música.', style: c.small.copyWith(height: 1.5)),
                       )
-                    : Rolling(builder: (context, physics) => _list(c, upcoming, physics, padding.bottom)),
+                    : Rolling(
+                        builder: (context, physics) => QueueList(player: player, entries: upcoming, drag: _drag, physics: physics, bottom: padding.bottom + 24),
+                      ),
               ),
             ],
           ),
@@ -133,75 +166,48 @@ class QueueScreen extends StatelessWidget {
     );
   }
 
-  Widget _nowCard(Palette c, Song now) => Container(
-        constraints: const BoxConstraints(minHeight: 88),
-        padding: const EdgeInsets.fromLTRB(12, 0, 16, 0),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12), borderRadius: Corner.card),
-        child: Row(
-          children: [
-            SizedBox.square(dimension: 62, child: Cover(now, px: 320)),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Tocando agora', style: c.tiny.copyWith(fontSize: 11, color: c.accent)),
-                  Text(now.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: c.cardTitle),
-                  Text(now.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: c.small.copyWith(color: Colors.white.withValues(alpha: 0.78))),
-                ],
+  /// Também recebe a música arrastada da lista: solta aqui, ela toca na hora.
+  Widget _nowCard(Palette c, Song now) => ValueListenableBuilder(
+        valueListenable: _drag,
+        builder: (context, drag, _) {
+          final hot = drag == QueueDrag.hot;
+          final waiting = drag == QueueDrag.dragging;
+          return AnimatedScale(
+            scale: hot ? 1.02 : 1,
+            duration: const Duration(milliseconds: 160),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              constraints: const BoxConstraints(minHeight: 88),
+              padding: const EdgeInsets.fromLTRB(12, 0, 16, 0),
+              decoration: BoxDecoration(
+                color: hot ? c.accent.withValues(alpha: 0.16) : Colors.white.withValues(alpha: 0.12),
+                borderRadius: Corner.card,
+                border: Border.all(color: hot ? c.accent : Colors.white.withValues(alpha: waiting ? 0.25 : 0)),
               ),
-            ),
-            Drawn(player.playing ? Glyphs.wave : Glyphs.pause, size: 20, color: c.accent),
-          ],
-        ),
-      );
-
-  Widget _list(Palette c, List<QueueEntry> upcoming, ScrollPhysics? physics, double bottom) => ReorderableListView.builder(
-        physics: physics,
-        buildDefaultDragHandles: false,
-        itemExtent: 60,
-        padding: EdgeInsets.only(bottom: bottom + 12),
-        itemCount: upcoming.length,
-        onReorderItem: player.move,
-        // O item no dedo é pintado fora desta tela: precisa levar as cores escuras junto.
-        proxyDecorator: (child, _, _) => Tinted(palette: c, child: Material(color: c.surface2, borderRadius: Corner.control, child: child)),
-        itemBuilder: (context, i) {
-          final e = upcoming[i];
-          return Tap(
-            key: ValueKey(e.key),
-            onTap: () => player.jumpTo(e),
-            child: Padding(
-              padding: const EdgeInsets.only(left: 4),
               child: Row(
                 children: [
-                  SizedBox.square(dimension: 48, child: Cover(e.song)),
-                  const SizedBox(width: 12),
+                  SizedBox.square(dimension: 62, child: Cover(now, px: 320)),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(e.song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: c.body),
-                        Text(e.song.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: c.tiny),
+                        Text(
+                          hot ? 'Solte para tocar agora' : waiting ? 'Arraste até aqui' : 'Tocando agora',
+                          style: c.tiny.copyWith(fontSize: 11, color: waiting ? Colors.white.withValues(alpha: 0.78) : c.accent),
+                        ),
+                        Text(now.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: c.cardTitle),
+                        Text(now.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: c.small.copyWith(color: Colors.white.withValues(alpha: 0.78))),
                       ],
                     ),
                   ),
-                  Btn(Glyphs.close, 'Tirar da fila', () => player.remove(e), color: c.muted, iconSize: 16),
-                  ReorderableDragStartListener(
-                    index: i,
-                    child: Semantics(
-                      label: 'Arraste para mudar a ordem',
-                      child: SizedBox.square(dimension: 44, child: Center(child: Drawn(Glyphs.grip, size: 18, color: c.soft))),
-                    ),
-                  ),
+                  Drawn(player.playing ? Glyphs.wave : Glyphs.pause, size: 20, color: c.accent),
                 ],
               ),
             ),
           );
         },
       );
-
-  String _long(Duration d) => d.inHours > 0 ? '${d.inHours} h ${(d.inMinutes % 60).toString().padLeft(2, '0')} min' : '${d.inMinutes} min';
 
   Widget _toggle(Palette c, Glyph glyph, String label, bool on, VoidCallback tap) =>
       Btn(glyph, label, tap, color: on ? c.accent : c.soft, bg: on ? c.accent.withValues(alpha: 0.18) : Colors.white.withValues(alpha: 0.08), iconSize: 18);

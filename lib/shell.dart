@@ -2,13 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'art.dart';
+import 'collection_tab.dart';
+import 'collection_page.dart';
 import 'dock.dart';
+import 'folders_tab.dart';
 import 'icons.dart';
 import 'look.dart';
 import 'motion.dart';
 import 'player.dart';
 import 'player_screen.dart';
 import 'queue_screen.dart';
+import 'search_screen.dart';
 import 'slide.dart';
 import 'song_store.dart';
 import 'theme.dart';
@@ -97,7 +101,23 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
     if (widget.player.current != null) playerSlide.open();
   }
 
-  void openPage(Widget page) => _navigator.currentState!.push(LiftRoute(page));
+  /// [name] evita empilhar a mesma tela em cima dela mesma.
+  void openPage(String name, Widget page) {
+    if (_depth.top != name) _navigator.currentState!.push(LiftRoute(page, name: name));
+  }
+
+  void openSearch() => openPage('busca', SearchScreen(player: widget.player, store: widget.store));
+
+  /// Do player ou da fila, os dois descem e a tela aparece por baixo.
+  void _reveal(String name, Widget page) {
+    queueSlide.close();
+    playerSlide.close();
+    openPage(name, page);
+  }
+
+  void openAlbum(int id) => _reveal('album $id', AlbumPage(player: widget.player, store: widget.store, id: id));
+  void openArtist(String name) => _reveal('artista $name', ArtistPage(player: widget.player, store: widget.store, name: name));
+  void openFolder(String path) => _reveal('pasta $path', FolderPage(player: widget.player, store: widget.store, path: path));
 
   void goTo(LumeTab to) {
     _navigator.currentState?.popUntil((r) => r.isFirst);
@@ -158,7 +178,7 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
                   // Quem cuida do botão voltar é o PopScope de cima.
                   NotificationListener<NavigationNotification>(
                     onNotification: (_) => true,
-                    child: Navigator(key: _navigator, observers: [_depth], onGenerateRoute: (_) => LiftRoute(_tabs())),
+                    child: Navigator(key: _navigator, observers: [_depth], onGenerateRoute: (_) => LiftRoute(_tabs(), name: 'abas')),
                   ),
                   Align(alignment: Alignment.bottomCenter, child: RepaintBoundary(child: ValueListenableBuilder(valueListenable: _depth.count, builder: (context, depth, _) => Dock(player: widget.player, showTabs: depth == 0)))),
                 ],
@@ -202,8 +222,8 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
         },
         children: [
           TracksScreen(player: widget.player, store: widget.store),
-          const _Soon('Coleção', 'Álbuns e artistas chegam na etapa 3.'),
-          const _Soon('Pastas', 'As pastas chegam na etapa 3.'),
+          CollectionTab(player: widget.player, store: widget.store),
+          FoldersTab(player: widget.player, store: widget.store),
           const _Soon('Labs', 'Equalizador, slowed, nightcore e bit perfect chegam na etapa 5.'),
         ],
       );
@@ -213,24 +233,33 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
 class _Depth extends NavigatorObserver {
   final count = ValueNotifier(0);
 
+  /// O nome da tela que está por cima.
+  String? top;
+
   // O navegador avisa no meio da montagem; quem escuta só pode mudar depois.
   void _add(int by) => WidgetsBinding.instance.addPostFrameCallback((_) => count.value += by);
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    top = route.settings.name;
     if (previousRoute != null) _add(1);
   }
 
   @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _add(-1);
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    top = previousRoute?.settings.name;
+    _add(-1);
+  }
+
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => _add(-1);
 }
 
 /// Abrindo, a tela sobe de leve e aparece; voltando, desce e some.
 class LiftRoute extends PageRouteBuilder<void> {
-  LiftRoute(Widget page)
+  LiftRoute(Widget page, {required String name})
       : super(
+          settings: RouteSettings(name: name),
           transitionDuration: const Duration(milliseconds: 420),
           reverseTransitionDuration: const Duration(milliseconds: 200),
           pageBuilder: (context, _, _) => ColoredBox(color: context.c.bg, child: Material(type: MaterialType.transparency, child: page)),

@@ -2,8 +2,10 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lume_mini/icons.dart';
 import 'package:lume_mini/look.dart';
+import 'package:lume_mini/order.dart';
+import 'package:lume_mini/queue_list.dart';
+import 'package:lume_mini/shelves.dart';
 import 'package:lume_mini/song.dart';
-import 'package:lume_mini/tracks_screen.dart';
 
 void main() {
   test('tempo', () {
@@ -43,9 +45,36 @@ void main() {
     expect(ids(SongSort.ano, true), [2, 3, 1]);
   });
 
+  test('ordem dentro da pasta', () {
+    Song s(int id, String title, String artist, String album, int track, int ms) =>
+        Song(id: id, title: title, artist: artist, album: album, albumId: 0, durationMs: ms, uri: '', track: track, added: id);
+    final songs = [s(1, 'c', 'Sol de março', 'x', 1, 5), s(2, 'b', 'Sol', 'y', 10, 9), s(3, 'a', 'Sol', 'y', 2, 7)];
+    List<int> ids(FolderSort sort) => [for (final x in sort.apply(songs, descending: sort.startsDescending)) x.id];
+    expect(ids(FolderSort.titulo), [3, 2, 1]);
+    expect(ids(FolderSort.artista), [3, 2, 1]);
+    expect(ids(FolderSort.album), [1, 3, 2]);
+    expect(ids(FolderSort.recentes), [3, 2, 1]);
+    expect(ids(FolderSort.duracao), [2, 3, 1]);
+  });
+
+  test('onde a pasta está guardada', () {
+    Folder f(String path) => Folder(path: path, name: path.split('/').last, songs: const []);
+    expect(f('/storage/emulated/0/Music/Rock').humanPlace, 'Memória interna · Music');
+    expect(f('/Download').humanPlace, 'Memória interna');
+    expect(f('/storage/1A2B-3C4D/Música/Discos/A').humanPlace, 'Cartão SD · Música › Discos');
+  });
+
+  test('arrasto da fila: vizinhas abrem espaço e a borda rola', () {
+    expect([for (var i = 0; i < 5; i++) slotShift(i, 1, 3)], [0, 0, -1, -1, 0]);
+    expect([for (var i = 0; i < 5; i++) slotShift(i, 3, 1)], [0, 1, 1, 0, 0]);
+    expect(edgeScroll(pointerY: 300, viewport: 600, row: 68, seconds: 0.016), 0);
+    expect(edgeScroll(pointerY: 0, viewport: 600, row: 68, seconds: 0.016), lessThan(-10));
+    expect(edgeScroll(pointerY: 600, viewport: 600, row: 68, seconds: 0.016), greaterThan(10));
+  });
+
   test('todos os ícones têm desenho dentro do quadrado', () {
     for (final g in [
-      Glyphs.note, Glyphs.disc, Glyphs.folder, Glyphs.flask, Glyphs.search, Glyphs.sliders, Glyphs.play, Glyphs.pause, Glyphs.next, Glyphs.previous,
+      Glyphs.plus, Glyphs.star, Glyphs.starFilled, Glyphs.person, Glyphs.note, Glyphs.disc, Glyphs.folder, Glyphs.flask, Glyphs.search, Glyphs.sliders, Glyphs.play, Glyphs.pause, Glyphs.next, Glyphs.previous,
       Glyphs.shuffle, Glyphs.repeat, Glyphs.repeatOne, Glyphs.heart, Glyphs.heartFilled, Glyphs.more, Glyphs.moreVert, Glyphs.back, Glyphs.chevronDown,
       Glyphs.chevronRight, Glyphs.queue, Glyphs.timer, Glyphs.grip, Glyphs.close, Glyphs.wave, Glyphs.lyrics, Glyphs.refresh, Glyphs.grid, Glyphs.rows,
       Glyphs.playNext, Glyphs.addQueue, Glyphs.headphones, Glyphs.speaker, Glyphs.file,

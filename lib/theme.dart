@@ -86,6 +86,7 @@ class Palette {
 
   // Bricolage nos títulos, Sora nos nomes, botões e números, Inter no texto pequeno.
   late final pageTitle = _font('Bricolage', 800, 36, text, spacing: -0.03, height: 40 / 36);
+  late final hero = _font('Bricolage', 800, 38, text, spacing: -0.03, height: 42 / 38);
   late final title = _font('Bricolage', 800, 23, text, spacing: -0.02);
   late final cardTitle = _font('Sora', 700, 16, text, spacing: -0.01);
   late final body = _font('Sora', 600, 14.5, text, spacing: -0.005);

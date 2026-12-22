@@ -71,6 +71,10 @@ class PlayerBridge(private val context: Context, messenger: BinaryMessenger) :
                 UserStore.data.map { it.favorites }.distinctUntilChanged()
                     .collect { sink.success(mapOf("favorites" to it.toLongArray())) }
             }
+            launch {
+                UserStore.data.map { it.favoriteFolders }.distinctUntilChanged()
+                    .collect { sink.success(mapOf("starred" to it.toList())) }
+            }
             launch { OndaSettings.sleepAt.collect { sink.success(mapOf("sleepAt" to (it ?: 0L))) } }
         }
     }
@@ -120,18 +124,17 @@ class PlayerBridge(private val context: Context, messenger: BinaryMessenger) :
             "pulse" -> return result.success(pulse())
             "engine" -> return result.success(engine())
             "play" -> {
-                val lib = (LibraryRepository.state.value as? LibraryState.Ready)?.library
                 val ids = call.argument<LongArray>("ids") ?: LongArray(0)
                 // Esses nomes vieram da própria tela: não precisa devolver.
                 ids.forEach(described::add)
                 val start = call.argument<Int>("start") ?: 0
-                val tracks = ids.toList().mapNotNull { lib?.byId?.get(it) }
+                val tracks = tracks(call)
                 // Se alguma faixa sumiu do aparelho, a escolhida continua sendo a que toca.
-                val at = ids.take(start).count { lib?.byId?.containsKey(it) == true }
+                val at = ids.take(start).count { library?.byId?.containsKey(it) == true }
                 Playback.play(tracks, at, call.argument<Boolean>("shuffle") == true, call.argument<String>("from"))
             }
-            "playNext" -> track(call)?.let(Playback::playNext)
-            "addToQueue" -> track(call)?.let(Playback::addToQueue)
+            "playNext" -> Playback.playNextAll(tracks(call))
+            "addToQueue" -> Playback.addAllToQueue(tracks(call))
             "toggle" -> Playback.toggle()
             "next" -> Playback.next()
             "previous" -> Playback.previous()
@@ -146,9 +149,14 @@ class PlayerBridge(private val context: Context, messenger: BinaryMessenger) :
                 if (from >= 0 && to >= 0) Playback.reorderUpcoming(from, to)
                 send(queue = false)
             }
+            "playNow" -> {
+                val at = OndaPlayer.upcomingIndices().indexOf(indexOf(call, "key"))
+                if (at >= 0) Playback.playUpcomingNow(at)
+            }
             "clearUpcoming" -> Playback.clearUpcoming()
             "shuffle" -> Playback.toggleShuffle()
             "favorite" -> UserStore.toggleFavorite(call.argument<Number>("id")!!.toLong())
+            "star" -> UserStore.toggleFolder(call.argument<String>("path")!!)
             "sleep" -> OndaSettings.setSleepTimer(call.argument<Int>("minutes"))
             "repeat" -> Playback.cycleRepeat()
             else -> return result.notImplemented()
@@ -156,8 +164,9 @@ class PlayerBridge(private val context: Context, messenger: BinaryMessenger) :
         result.success(null)
     }
 
-    private fun track(call: MethodCall) =
-        (LibraryRepository.state.value as? LibraryState.Ready)?.library?.byId?.get(call.argument<Number>("id")!!.toLong())
+    private val library get() = (LibraryRepository.state.value as? LibraryState.Ready)?.library
+
+    private fun tracks(call: MethodCall) = (call.argument<LongArray>("ids") ?: LongArray(0)).toList().mapNotNull { library?.byId?.get(it) }
 
     private fun indexOf(call: MethodCall, name: String): Int? {
         val wanted = call.argument<Int>(name) ?: return null

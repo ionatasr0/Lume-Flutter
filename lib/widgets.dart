@@ -14,13 +14,16 @@ import 'theme.dart';
 
 /// Capa de lista e de grade. Sem tamanho próprio: quem usa diz o espaço.
 class Cover extends StatefulWidget {
-  const Cover(this.song, {super.key, this.px = Library.line, this.radius = 8});
+  const Cover(this.song, {super.key, this.px = Library.line, this.radius = 8, this.blank});
 
   final Song song;
 
   /// Lado da miniatura em pixels: [Library.line] ou [Library.tile].
   final int px;
   final double radius;
+
+  /// O que mostrar enquanto não há capa, no lugar do desenho colorido com a nota.
+  final Widget? blank;
 
   @override
   State<Cover> createState() => _CoverState();
@@ -83,6 +86,7 @@ class _CoverState extends State<Cover> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final bytes = _bytes;
+    if (bytes == null && widget.blank != null) return widget.blank!;
     return ClipRRect(
       borderRadius: BorderRadius.circular(widget.radius),
       child: DecoratedBox(
@@ -324,6 +328,55 @@ class MainAction extends StatelessWidget {
             ),
           ),
         ),
+      );
+}
+
+/// Botão largo, com o ícone dentro.
+class Pill extends StatelessWidget {
+  const Pill(this.text, this.glyph, this.onTap, {super.key, required this.bg, required this.ink, this.height = 52});
+
+  final String text;
+  final Glyph? glyph;
+  final VoidCallback onTap;
+  final Color bg;
+  final Color ink;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Tap(
+        onTap: onTap,
+        label: text,
+        color: bg,
+        press: 0.97,
+        child: SizedBox(
+          height: height,
+          child: Padding(
+            padding: EdgeInsets.only(left: glyph == null ? 26 : 22, right: 26),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 10,
+              children: [
+                if (glyph != null) Drawn(glyph!, size: 18, color: ink),
+                Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.c.body.copyWith(color: ink))),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
+/// Título de aba (Coleção, Pastas) com as ações à direita.
+class TabHeader extends StatelessWidget {
+  const TabHeader(this.title, {super.key, required this.actions});
+
+  final String title;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+        child: Row(children: [Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.c.pageTitle)), ...actions]),
       );
 }
 

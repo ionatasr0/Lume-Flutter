@@ -9,6 +9,7 @@ import 'icons.dart';
 import 'menu.dart';
 import 'motion.dart';
 import 'player.dart';
+import 'shell.dart';
 import 'slide.dart';
 import 'song.dart';
 import 'theme.dart';
@@ -311,7 +312,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ),
       );
 
-  void _more(BuildContext anchor) => showLumeMenu(anchor, (context) => _TimerMenu(player: widget.player));
+  void _more(BuildContext anchor) {
+    final shell = Shell.of(anchor);
+    final song = widget.player.current?.song;
+    showLumeMenu(
+      anchor,
+      (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _TimerMenu(player: widget.player),
+          if (song != null) ...[const MenuDivider(), ...placeItems(context, shell, song)],
+        ],
+      ),
+    );
+  }
 
   Widget _topBar(BuildContext context, Song song) {
     final c = context.c;

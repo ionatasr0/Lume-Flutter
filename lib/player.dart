@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'diary.dart';
+import 'shelves.dart';
 import 'song.dart';
 
 /// Um lugar na fila. A chave diferencia a mesma música colocada duas vezes.
@@ -39,6 +40,9 @@ class LumePlayer extends ChangeNotifier {
   /// Só a faixa atual. As listas escutam isto, e não o player inteiro: pausar não refaz linha nenhuma.
   final nowId = ValueNotifier<int?>(null);
   final favorites = ValueNotifier<Set<int>>(const {});
+
+  /// Pastas favoritas, pelo caminho.
+  final starred = ValueNotifier<Set<String>>(const {});
   final output = ValueNotifier<({String kind, String name, bool bitPerfect})>((kind: 'speaker', name: 'Alto-falante', bitPerfect: false));
 
   /// Quando o timer para a música; nulo se está desligado.
@@ -108,6 +112,10 @@ class LumePlayer extends ChangeNotifier {
     }
     if (s['favorites'] case final List<int> ids) {
       favorites.value = ids.toSet();
+      return;
+    }
+    if (s['starred'] case final List<Object?> paths) {
+      starred.value = paths.cast<String>().toSet();
       return;
     }
     if (s['sleepAt'] case final int at) {
@@ -183,7 +191,7 @@ class LumePlayer extends ChangeNotifier {
 
   Future<void> playSongs(List<Song> songs, {int start = 0, bool shuffle = false, String? from}) {
     _remember(songs);
-    return _send('play', {'ids': Int64List.fromList([for (final s in songs) s.id]), 'start': start, 'shuffle': shuffle, 'from': from});
+    return _send('play', {'ids': _idsOf(songs), 'start': start, 'shuffle': shuffle, 'from': from});
   }
 
   void _remember(List<Song> songs) {
@@ -192,14 +200,21 @@ class LumePlayer extends ChangeNotifier {
     }
   }
 
-  Future<void> playNext(Song song) => _send('playNext', {'id': song.id});
-  Future<void> addToQueue(Song song) => _send('addToQueue', {'id': song.id});
+  static Int64List _idsOf(List<Song> songs) => Int64List.fromList([for (final s in songs) s.id]);
+
+  /// Logo depois da atual, na ordem da lista.
+  Future<void> playNext(List<Song> songs) => _send('playNext', {'ids': _idsOf(songs)});
+  Future<void> addToQueue(List<Song> songs) => _send('addToQueue', {'ids': _idsOf(songs)});
+
+  /// Toca já uma das que vêm a seguir, sem perder as que estavam na frente dela.
+  Future<void> playNow(QueueEntry e) => _send('playNow', {'key': e.key});
   Future<void> jumpTo(QueueEntry e) => _send('jumpTo', {'key': e.key});
   Future<void> remove(QueueEntry e) => _send('remove', {'key': e.key});
   Future<void> clearUpcoming() => _send('clearUpcoming');
   Future<void> toggleShuffle() => _send('shuffle');
   Future<void> cycleRepeat() => _send('repeat');
   Future<void> favorite(Song song) => _send('favorite', {'id': song.id});
+  Future<void> star(Folder folder) => _send('star', {'path': folder.path});
   Future<void> sleep(int? minutes) => _send('sleep', {'minutes': minutes});
   Future<void> toggle() => _send('toggle');
   Future<void> skipToNext() => _send('next');

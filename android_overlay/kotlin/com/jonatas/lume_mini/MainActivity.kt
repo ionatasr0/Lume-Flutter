@@ -9,13 +9,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import com.interbus.ondaplayer.data.HomeSort
+import com.interbus.ondaplayer.data.HomeView
 import com.interbus.ondaplayer.data.LibraryRepository
 import com.interbus.ondaplayer.data.LibraryState
 import com.interbus.ondaplayer.data.OndaSettings
 import com.interbus.ondaplayer.data.ThemeChoice
 import com.interbus.ondaplayer.data.UserStore
-import com.interbus.ondaplayer.data.lossless
-import com.interbus.ondaplayer.data.sortKey
 import com.interbus.ondaplayer.playback.OutputRoute
 import com.interbus.ondaplayer.playback.Playback
 import io.flutter.embedding.android.FlutterActivity
@@ -24,8 +23,6 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.text.Normalizer
-import java.util.Locale
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +46,6 @@ class MainActivity : FlutterActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var bridge: PlayerBridge? = null
     private var pending: MethodChannel.Result? = null
-    private val accents = Regex("\\p{M}+")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         BlackBox.install(applicationContext)
@@ -82,6 +78,21 @@ class MainActivity : FlutterActivity() {
                 "backdrop" -> {
                     val id = call.argument<Number>("id")!!.toLong()
                     background(result) { Backdrop.of(this, id) }
+                }
+                "mosaic" -> {
+                    val ids = call.argument<LongArray>("ids")!!
+                    background(result) { Shelves.mosaic(this, ids)?.let(::jpeg) }
+                }
+                "folderInfo" -> {
+                    val path = call.argument<String>("path")!!
+                    val ids = call.argument<LongArray>("ids")!!
+                    background(result) { Shelves.folderInfo(path, ids) }
+                }
+                "setFolderOrder" -> {
+                    val path = call.argument<String>("path")!!
+                    folderOrders.edit().putString(path, call.argument<String>("mode")!!)
+                        .putBoolean("desc:$path", call.argument<Boolean>("desc") == true).apply()
+                    result.success(null)
                 }
                 "look" -> result.success(look())
                 "setLook" -> {
@@ -143,27 +154,10 @@ class MainActivity : FlutterActivity() {
         scope.launch {
             val ready = LibraryRepository.state.first { it is LibraryState.Ready && it !== before } as LibraryState.Ready
             result.success(
-                withContext(Dispatchers.Default) {
-                    ready.library.tracks.sortedBy { it.title.sortKey() }.map {
-                        mapOf(
-                            "id" to it.id, "title" to it.title, "artist" to it.artist, "album" to it.album, "albumId" to it.albumId,
-                            "durationMs" to it.durationMs, "format" to it.format,
-                            // Um .m4a pode ser AAC ou ALAC: até o motor abrir, vale o nome do arquivo.
-                            "m4a" to (it.format == "AAC" && ("mp4" in it.mimeType || "m4a" in it.mimeType)), "lossless" to it.lossless,
-                            "added" to it.dateAdded, "year" to it.year, "folder" to it.folderPath, "folderName" to it.folderName,
-                            "words" to "${it.title} ${it.artist} ${it.album}".fold(),
-                            // Trocar a capa muda o tamanho do arquivo: serve para saber que a miniatura guardada ficou velha.
-                            "modified" to (it.dateAdded xor it.sizeBytes), "uri" to it.uri.toString(),
-                        )
-                    }
-                },
+                withContext(Dispatchers.Default) { Shelves.of(ready.library) },
             )
         }
     }
-
-    /** Sem acento e em minúsculas, para a busca não refazer isso a cada letra digitada. */
-    private fun String.fold(): String =
-        Normalizer.normalize(lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(accents, "")
 
     override fun onStop() {
         super.onStop()
@@ -197,11 +191,18 @@ class MainActivity : FlutterActivity() {
         return out.toByteArray()
     }
 
+    /** A ordem escolhida em cada pasta, no mesmo arquivo de preferências do Lume. */
+    private val folderOrders by lazy { getSharedPreferences("onda_folder_sort", MODE_PRIVATE) }
+
     /** As escolhas de aparência ficam no mesmo lugar e com as mesmas chaves do Lume. */
     private fun look(): Map<String, Any> = OndaSettings.appearance.value.let {
         mapOf(
             "theme" to it.theme.key, "accent" to it.accent, "cols" to it.trackCols,
             "sort" to it.homeSort.key, "desc" to it.homeSortDesc,
+            "albumCols" to it.albumCols, "artistCols" to it.artistCols, "insideCols" to it.collectionCols,
+            "artists" to (it.colecaoView == HomeView.Artistas),
+            // Caminho → ordem, e "desc:caminho" → sentido.
+            "folderOrders" to folderOrders.all,
         )
     }
 
@@ -212,6 +213,10 @@ class MainActivity : FlutterActivity() {
             trackCols = call.argument<Int>("cols")!!,
             homeSort = HomeSort.fromKey(call.argument<String>("sort")),
             homeSortDesc = call.argument<Boolean>("desc") == true,
+            albumCols = call.argument<Int>("albumCols")!!,
+            artistCols = call.argument<Int>("artistCols")!!,
+            collectionCols = call.argument<Int>("insideCols")!!,
+            colecaoView = if (call.argument<Boolean>("artists") == true) HomeView.Artistas else HomeView.Albuns,
         )
     }
 }

@@ -1,8 +1,10 @@
 import 'dart:collection';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
 import 'diary.dart';
+import 'shelves.dart';
 import 'song.dart';
 
 /// Fala com o lado Kotlin. As capas ficam guardadas pra não carregar de novo ao rolar.
@@ -11,9 +13,23 @@ class Library {
 
   static Future<bool> permission() async => await _channel.invokeMethod<bool>('permission') ?? false;
 
-  static Future<List<Song>> songs() async {
-    final raw = await _channel.invokeListMethod<Map<Object?, Object?>>('songs') ?? const [];
-    return raw.map(Song.fromMap).toList();
+  static Future<Shelves> shelves() async => Shelves.fromMap((await _channel.invokeMapMethod<Object?, Object?>('songs'))!);
+
+  static Future<void> saveFolderOrder(String path, String mode, {required bool descending}) => _channel
+      .invokeMethod<void>('setFolderOrder', {'path': path, 'mode': mode, 'desc': descending})
+      .catchError((Object e) => Diary.note('ERRO ao guardar a ordem da pasta: $e'));
+
+  /// Quatro capas diferentes das primeiras músicas, num quadrado só.
+  static Future<Uint8List?> mosaic(List<Song> songs) => _channel
+      .invokeMethod<Uint8List>('mosaic', {'ids': Int64List.fromList([for (final s in songs.take(24)) s.id])})
+      .catchError((Object _) => null);
+
+  /// O armazenamento onde a pasta mora e quantas vezes as músicas dela tocaram.
+  static Future<({int total, int free, int plays})?> folderInfo(Folder folder) async {
+    final raw = await _channel
+        .invokeMapMethod<String, int>('folderInfo', {'path': folder.path, 'ids': Int64List.fromList([for (final s in folder.songs) s.id])})
+        .catchError((Object _) => null);
+    return raw == null ? null : (total: raw['total']!, free: raw['free']!, plays: raw['plays']!);
   }
 
   static Future<Map<String, Object?>> look() async =>

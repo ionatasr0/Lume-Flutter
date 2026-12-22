@@ -69,7 +69,7 @@ class SettingsScreen extends StatelessWidget {
             builder: (context, _) => _Row(Glyphs.refresh, 'Procurar músicas de novo', plural(store.songs.length, 'música', 'músicas'), store.load),
           ),
           group('Teste'),
-          _Row(Glyphs.wave, 'Diagnóstico', 'Fluidez, motor e registro do app', () => Shell.of(context).openPage(DiagnosisScreen(player: player))),
+          _Row(Glyphs.wave, 'Diagnóstico', 'Fluidez, motor e registro do app', () => Shell.of(context).openPage('diagnostico', DiagnosisScreen(player: player))),
         ],
       ),
     );

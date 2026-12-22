@@ -28,9 +28,43 @@ Map<String, Object?> _song(int i) {
   final (title, artist) = _names[i % _names.length];
   final flac = i.isEven;
   return {
-    'id': i + 1, 'title': title, 'artist': artist, 'album': 'Álbum', 'albumId': i, 'durationMs': 185000 + i * 7000, 'uri': 'content://$i',
-    'format': flac ? 'FLAC' : 'MP3', 'lossless': flac, 'added': 1000 - i, 'year': 2000 + i, 'folder': i < 14 ? '/Music' : '/Download',
-    'folderName': i < 14 ? 'Music' : 'Download', 'words': 'faixa $i ${title.toLowerCase().replaceAll('ç', 'c').replaceAll('ã', 'a')}',
+    'id': i + 1, 'title': title, 'artist': artist, 'album': 'Álbum $i', 'albumId': i, 'durationMs': 185000 + i * 7000, 'uri': 'content://$i',
+    'format': flac ? 'FLAC' : 'MP3', 'lossless': flac, 'added': 1000 - i, 'year': 2000 + i, 'track': i + 1, 'bytes': 30000000, 'words': 'faixa $i ${title.toLowerCase().replaceAll('ç', 'c').replaceAll('ã', 'a')}',
+  };
+}
+
+String _plain(String s) => s.toLowerCase().replaceAll(RegExp('[áã]'), 'a').replaceAll('é', 'e').replaceAll('ç', 'c').replaceAll('í', 'i');
+
+/// O que o lado Kotlin manda: 24 músicas; "Marés ao vivo" junta quatro delas num álbum só.
+Map<String, Object?> _shelves() {
+  final songs = [for (var i = 0; i < 24; i++) _song(i)];
+  final sizes = {100: [0, 3, 8, 10], for (var i = 0; i < 24; i++) if (![0, 3, 8, 10].contains(i)) i: [i]};
+  songs.forEach((s) => sizes[100]!.contains(songs.indexOf(s)) ? s['albumId'] = 100 : null);
+  Map<String, Object?> album(int id, List<int> at) {
+    final title = id == 100 ? 'Marés ao vivo' : songs[at.first]['album']! as String;
+    final artist = songs[at.first]['artist']! as String;
+    return {'id': id, 'title': title, 'artist': artist, 'year': songs[at.first]['year'], 'added': songs[at.first]['added'], 'words': _plain('$title $artist'), 'songs': Int32List.fromList(at)};
+  }
+
+  final albums = [for (final e in sizes.entries) album(e.key, e.value)];
+  final names = {for (final s in songs) s['artist']! as String};
+  return {
+    'songs': songs,
+    'albums': albums,
+    'artists': [
+      for (final n in names)
+        {
+          'name': n,
+          'words': _plain(n),
+          'albums': Int64List.fromList([for (final a in albums) if (a['artist'] == n) a['id']! as int]),
+          'songs': Int32List.fromList([for (var i = 0; i < 24; i++) if (songs[i]['artist'] == n) i]),
+        },
+    ],
+    'folders': [
+      {'path': '/storage/emulated/0/Music', 'name': 'Music', 'songs': Int32List.fromList([for (var i = 0; i < 14; i++) i])},
+      {'path': '/Download', 'name': 'Download', 'songs': Int32List.fromList([for (var i = 14; i < 23; i++) i])},
+      {'path': '/storage/1A2B-3C4D/Discos/Vidro', 'name': 'Vidro (cartão)', 'songs': Int32List.fromList([23])},
+    ],
   };
 }
 
@@ -111,7 +145,7 @@ void main() {
       for (var i = 1; i <= 24; i++) {
         art[(i, 132)] = await _picture(i, 132);
       }
-      for (var i = 1; i <= 2; i++) {
+      for (var i = 1; i <= 24; i++) {
         art[(i, 1024)] = await _picture(i, 600);
         art[(i, 96)] = await _picture(i, 12);
       }
@@ -122,7 +156,7 @@ void main() {
         case 'permission':
           return true;
         case 'songs':
-          return [for (var i = 0; i < 24; i++) _song(i)];
+          return _shelves();
         case 'art':
           final px = args!['px']! as int;
           return art[(args['id']! as int, px == 320 ? 132 : px)];
@@ -131,6 +165,11 @@ void main() {
           return png == null ? null : {'png': png, 'tone': 0xFFD0A060};
         case 'report':
           return 'REGISTRO';
+        case 'mosaic':
+          return art[(1, 1024)];
+        case 'folderInfo':
+          return <String, int>{'total': 128 << 30, 'free': 41 << 30, 'plays': 87};
+        case 'setFolderOrder':
         case 'setLook':
           sent.add(call);
       }
@@ -142,7 +181,7 @@ void main() {
     });
     Look.now
       ..theme = LumeTheme.preto
-      ..change(theme: LumeTheme.preto, columns: 1, sort: SongSort.recentes, descending: true);
+      ..change(theme: LumeTheme.preto, artists: false, albumColumns: 2, artistColumns: 3, insideColumns: 1, columns: 1, sort: SongSort.recentes, descending: true);
     player = LumePlayer();
     await tester.pumpWidget(LumeApp(player: player, store: SongStore(player)));
     await settle(tester);
@@ -170,7 +209,7 @@ void main() {
     await tester.tap(find.text('Download'));
     await settle(tester);
     await tester.tap(find.text('Tocar'));
-    expect(((sent.last.arguments as Map)['ids'] as List).length, 10);
+    expect(((sent.last.arguments as Map)['ids'] as List).length, 9);
     await tester.tap(find.text('Tudo'));
     await tester.tap(find.text('Organizar'));
     await settle(tester);
@@ -197,7 +236,7 @@ void main() {
     await shot(tester, '4-menu');
     await tester.tap(find.text('A seguir'));
     expect(sent.last.method, 'playNext');
-    expect((sent.last.arguments as Map)['id'], 3);
+    expect((sent.last.arguments as Map)['ids'], [3]);
     await settle(tester);
     expect(find.text('A seguir'), findsNothing);
   });
@@ -362,5 +401,211 @@ void main() {
     shell(tester).openPlayer();
     await settle(tester);
     await shot(tester, '16-letra-grande-player');
+  });
+
+  testWidgets('Coleção: álbuns, artistas, e do álbum para o artista', (tester) async {
+    await open(tester);
+    final s = shell(tester);
+    s.goTo(LumeTab.colecao);
+    await settle(tester);
+    await shot(tester, '20-albuns');
+    expect(find.text('21 álbuns'), findsOneWidget);
+    expect(find.text('Tocando'), findsOneWidget);
+    await tester.tap(find.text('Marés ao vivo'));
+    await settle(tester);
+    await shot(tester, '21-album');
+    // A tela do álbum toca o disco inteiro, na ordem, a partir da faixa tocada.
+    await tester.scrollUntilVisible(find.text('Lanterna'), 200, scrollable: find.byType(Scrollable).last);
+    await settle(tester);
+    await shot(tester, '22-album-rolado');
+    await tester.tap(find.text('Lanterna'));
+    expect((sent.last.arguments as Map)['ids'], [1, 4, 9, 11]);
+    expect((sent.last.arguments as Map)['start'], 2);
+    expect((sent.last.arguments as Map)['from'], 'Marés ao vivo');
+    s.openArtist('Marés');
+    await settle(tester);
+    await shot(tester, '23-artista');
+    expect(find.textContaining('álbuns · 8 músicas'), findsOneWidget);
+    s.openArtist('Marés');
+    await settle(tester);
+    // Pedir de novo a mesma tela não empilha: dois "voltar" bastam.
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text('Coleção'), findsOneWidget);
+    await tester.tap(find.text('Artistas'));
+    await settle(tester);
+    await shot(tester, '24-artistas');
+    expect(find.text('5 artistas'), findsOneWidget);
+    expect((sent.last.arguments as Map)['artists'], isTrue);
+  });
+
+  testWidgets('Pastas: lugares, estrela, ordem, pesquisa e detalhes', (tester) async {
+    await open(tester);
+    shell(tester).goTo(LumeTab.pastas);
+    await settle(tester);
+    expect(find.text('Cartão SD'), findsOneWidget);
+    expect(find.text('Memória interna'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Favoritar Music'));
+    expect((sent.last.arguments as Map)['path'], '/storage/emulated/0/Music');
+    player.apply({'starred': <Object?>['/storage/emulated/0/Music']});
+    await settle(tester);
+    await shot(tester, '30-pastas');
+    await tester.longPress(find.text('Music'));
+    await settle(tester);
+    await shot(tester, '31-detalhes');
+    expect(find.text('87'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Fechar'));
+    await settle(tester);
+
+    await tester.tap(find.text('Music'));
+    await settle(tester);
+    await shot(tester, '32-pasta');
+    await tester.tap(find.bySemanticsLabel('Mais opções').last);
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel(RegExp('^Ordenar')));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Duração'));
+    await settle(tester);
+    await shot(tester, '33-pasta-menu');
+    expect(sent.last.method, 'setFolderOrder');
+    expect(sent.last.arguments, {'path': '/storage/emulated/0/Music', 'mode': 'duracao', 'desc': true});
+    await tester.tapAt(const Offset(30, 800));
+    await settle(tester);
+    await tester.tap(find.text('Tocar'));
+    expect(((sent.last.arguments as Map)['ids'] as List).first, 14);
+
+    await tester.tap(find.bySemanticsLabel('Mais opções').last);
+    await settle(tester);
+    await tester.tap(find.text('Pesquisar aqui'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), 'vidro');
+    await settle(tester);
+    await shot(tester, '34-pasta-pesquisa');
+    expect(find.text('Vidro'), findsNWidgets(2));
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byType(TextField), findsNothing);
+    Look.now.change(insideColumns: 3);
+    await settle(tester);
+    await shot(tester, '35-pasta-grade');
+  });
+
+  testWidgets('do player para o álbum: o player desce', (tester) async {
+    await open(tester);
+    final s = shell(tester)..openPlayer();
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Mais opções').last);
+    await settle(tester);
+    await shot(tester, '40-menu-player');
+    await tester.tap(find.text('Ir para o álbum'));
+    await settle(tester);
+    expect(s.playerSlide.shown, isFalse);
+    expect(find.text('Marés ao vivo'), findsOneWidget);
+  });
+
+  testWidgets('fila: arrastar muda a ordem, solta em cima toca, toque longo sobe', (tester) async {
+    await open(tester);
+    final s = shell(tester)..openPlayer();
+    await settle(tester);
+    s.queueSlide.open();
+    await settle(tester);
+    final first = tester.getCenter(find.bySemanticsLabel('Mudar a ordem').first);
+    const row = Offset(0, 68);
+    int key(int at) => player.upcoming[at].key;
+
+    var hand = await tester.startGesture(first);
+    await tester.pump(const Duration(milliseconds: 600));
+    await hand.moveBy(row * 2.1);
+    await tester.pump(const Duration(milliseconds: 200));
+    await shot(tester, '41-fila-arrastando');
+    expect(find.text('Arraste até aqui'), findsOneWidget);
+    await hand.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect([key(0), key(1), key(2)], [3, 4, 2]);
+    expect(sent.last.arguments, {'key': 2, 'target': 4});
+    await settle(tester);
+
+    hand = await tester.startGesture(first + row);
+    await tester.pump(const Duration(milliseconds: 600));
+    await hand.moveTo(tester.getCenter(find.text('Arraste até aqui')));
+    await tester.pump(const Duration(milliseconds: 200));
+    await shot(tester, '42-fila-tocar-agora');
+    expect(find.text('Solte para tocar agora'), findsOneWidget);
+    await hand.up();
+    await settle(tester);
+    expect(sent.last.method, 'playNow');
+    expect(sent.last.arguments, {'key': 4});
+
+    await tester.longPressAt(first + row * 2 - const Offset(200, 0));
+    await settle(tester);
+    expect(sent.last.method, 'move');
+    expect(key(0), 2);
+
+    // Na borda de baixo a lista anda sozinha e o arrasto continua valendo.
+    final last = tester.view.physicalSize.height / tester.view.devicePixelRatio - 20;
+    hand = await tester.startGesture(first);
+    await tester.pump(const Duration(milliseconds: 600));
+    await hand.moveTo(Offset(first.dx, last));
+    for (var i = 0; i < 300; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await hand.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(player.upcoming.last.key, 2);
+    await settle(tester);
+
+    // A fila mudou no meio do arrasto: ele é largado, sem mexer em nada.
+    hand = await tester.startGesture(first + row);
+    await tester.pump(const Duration(milliseconds: 600));
+    player.apply({...playing, 'index': 1, 'upcoming': Int32List.fromList([2, 3, 4])});
+    sent.clear();
+    await tester.pump();
+    await hand.moveBy(row);
+    await hand.up();
+    await settle(tester);
+    expect(sent, isEmpty);
+    expect(find.text('Tocando agora'), findsOneWidget);
+  });
+
+  testWidgets('busca mostra artistas e álbuns', (tester) async {
+    await open(tester);
+    await tester.tap(find.bySemanticsLabel('Buscar'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), 'mares');
+    await settle(tester);
+    await shot(tester, '43-busca-tudo');
+    await tester.tap(find.text('Marés ao vivo'));
+    await settle(tester);
+    expect(find.textContaining('4 músicas'), findsOneWidget);
+  });
+
+  testWidgets('telas novas no tema claro e com letra grande', (tester) async {
+    await open(tester);
+    Look.now.change(theme: LumeTheme.claro);
+    final s = shell(tester)..goTo(LumeTab.colecao);
+    await settle(tester);
+    await shot(tester, '50-albuns-claro');
+    s.openAlbum(100);
+    await settle(tester);
+    await shot(tester, '51-album-claro');
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await settle(tester);
+    await shot(tester, '52-album-grande');
+    s.openFolder('/storage/emulated/0/Music');
+    await settle(tester);
+    await shot(tester, '53-pasta-grande');
+    s.goTo(LumeTab.pastas);
+    await settle(tester);
+    await shot(tester, '54-pastas-grande');
+    await tester.longPress(find.text('Music'));
+    await settle(tester);
+    await shot(tester, '55-detalhes-grande');
   });
 }
