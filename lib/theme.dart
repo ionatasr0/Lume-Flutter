@@ -75,6 +75,23 @@ class Palette {
           ),
       };
 
+  /// A mesma paleta, para cartões por cima da capa desfocada do player: em vez de cinzas, véus.
+  late final overCover = Palette._(
+    bg: bg,
+    surface: const Color(0x47000000),
+    surface2: const Color(0x1FFFFFFF),
+    surface3: const Color(0x33FFFFFF),
+    text: text,
+    soft: Colors.white,
+    muted: const Color(0xD1FFF0E1),
+    faint: const Color(0x4DFFFFFF),
+    line: const Color(0x24FFFFFF),
+    float: float,
+    light: false,
+    accent: accent,
+    lilacOnBg: accent,
+  );
+
   final Color bg, surface, surface2, surface3, text, soft, muted, faint, line;
 
   /// Cartão flutuante (o miniplayer sem as abas).

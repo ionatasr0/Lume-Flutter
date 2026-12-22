@@ -171,6 +171,7 @@ class LumePlayer extends ChangeNotifier {
         if (p == null) return;
         if (!_hear(p)) again = const Duration(milliseconds: 300);
         if (!playing) return;
+        _speed = p['speed'] as double? ?? _speed;
         _setPosition(p['positionMs'] as int);
         final underruns = p['underruns'] as int;
         if (underruns > _underruns) Diary.note('Falha de som: a saída ficou vazia (${underruns - _underruns}x)');

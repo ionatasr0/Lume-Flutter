@@ -177,7 +177,7 @@ class PlayerBridge(private val context: Context, messenger: BinaryMessenger) :
     private fun pulse(): Map<String, Any?> = OndaEngine.status.value.let {
         mapOf(
             "id" to OndaPlayer.current?.id, "positionMs" to OndaPlayer.positionMs(), "underruns" to OndaPlayer.underruns,
-            "active" to it.active, "codec" to it.codec, "bits" to it.bitsPerSample, "rate" to it.sampleRate,
+            "active" to it.active, "codec" to it.codec, "bits" to it.bitsPerSample, "rate" to it.sampleRate, "speed" to OndaPlayer.speed.toDouble(),
         )
     }
 

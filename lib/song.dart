@@ -119,14 +119,10 @@ String khz(int rate) {
   return '${text.replaceAll('.', ',')} kHz';
 }
 
-const _brands = {'huawei', 'samsung', 'xiaomi', 'redmi', 'sony', 'motorola', 'philips', 'edifier', 'soundcore', 'lenovo', 'realme', 'oppo', 'baseus'};
-
-/// Nome curto do fone para a linha do player: sem a marca, quando passa de 18 letras.
-String shortOutput(String name) {
-  final space = name.indexOf(' ');
-  if (name.length <= 18 || space < 0) return name;
-  final rest = name.substring(space + 1).trim();
-  return _brands.contains(name.substring(0, space).toLowerCase()) && rest.length >= 4 ? rest : name;
+/// O arquivo bem curto, para quando o nome do fone é comprido: "FLAC 16/44,1".
+String shortFileLine(Song song, Heard? heard) {
+  final full = fileLine(song, heard);
+  return heard != null && full.endsWith(' kHz') && full.contains(' bits, ') ? '${full.split(',').first} ${heard.bits}/${khz(heard.rate).replaceFirst(' kHz', '')}' : full;
 }
 
 /// "3 h 05 min" ou "42 min".

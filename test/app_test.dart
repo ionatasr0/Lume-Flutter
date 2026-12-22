@@ -3,12 +3,15 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show OffsetLayer;
+import 'package:flutter/rendering.dart' show OffsetLayer, RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lume_mini/art.dart';
 import 'package:lume_mini/karaoke.dart';
+import 'package:lume_mini/labs.dart';
+import 'package:lume_mini/labs_widgets.dart';
 import 'package:lume_mini/look.dart';
+import 'package:lume_mini/pro_eq.dart';
 import 'package:lume_mini/lyrics.dart';
 import 'package:lume_mini/main.dart';
 import 'package:lume_mini/player.dart';
@@ -108,6 +111,20 @@ Map<String, Object?> _answer(Map<String, Object?>? lyrics, {String choice = 'Aut
 const _config = <String, Object?>{
   'synced': true, 'word': true, 'glow': true, 'size': 'm', 'files': true, 'embedded': true, 'online': true, 'save': true, 'network': true, 'asked': true, 'internet': true,
 };
+
+Map<String, Object?> _labs([Map<String, Object?> changes = const {}]) => {
+      'eqEnabled': true, 'preset': 'Plano', 'gains': Float64List(10), 'bass': 0, 'fadeOut': false, 'fadeSeconds': 6, 'skipSilence': false, 'slowed': false, //
+      'slowSpeed': 85, 'reverb': 0, 'surround': false, 'funMode': 0, 'proEq': false, 'proGains': Float64List(32), 'proPreset': '', 'reverbSize': 60, //
+      'reverbDamp': 40, 'reverbPreDelay': 20, 'reverbType': 0, 'surroundSpeed': 35, 'surroundDepth': 100, 'crossfeed': 0, 'night': 0, 'vintage': 0, //
+      'width': 100, 'karaoke': false, 'echo': 0, 'echoTime': 320, 'echoFeedback': 35, 'chorus': 0, 'exciter': 0, 'deEsser': 0, 'toneBass': 0, //
+      'toneTreble': 0, 'hpMine': '', 'hpTarget': '', 'hpAmount': 100, 'hpNeutral': 'jm1', 'bitPerfect': false, ...changes,
+    };
+
+Map<String, Object?> _preset(String name, List<double> gains) => {
+      'name': name,
+      'gains': Float64List.fromList(gains),
+      'pro': Float64List.fromList([for (var i = 0; i < 32; i++) gains[i * 10 ~/ 32]]),
+    };
 
 Future<Uint8List> _picture(int seed, int px) async {
   final recorder = ui.PictureRecorder();
@@ -225,6 +242,33 @@ void main() {
     messenger.setMockMethodCallHandler(const MethodChannel('lume/lyrics'), (call) async {
       if (call.method != 'level') sent.add(call);
       return switch (call.method) { 'load' => answer, 'level' => -14.0, 'hasTrack' => true, 'saved' => {'count': 3, 'status': 'achou, com tempo por palavra'}, 'pickFile' => false, _ => null };
+    });
+    LabsLink.receive({
+      'sdk': 34,
+      'presets': [
+        _preset('Plano', List.filled(10, 0)),
+        _preset('Quente', const [3, 3, 2, 1, 0, -1, -1, 0, 1, 1]),
+        _preset('V', const [6, 5, 3, 0, -3, -3, 0, 3, 5, 6]),
+        _preset('JM-1', const [-5, -4.4, -2.5, -0.8, 0.1, 0.6, 0, -0.8, -1.2, 4.6]),
+      ],
+      'saved': {'simple': <Object?>[], 'pro': <Object?>[]},
+      'labs': _labs(),
+    });
+    final engine = _labs();
+    messenger.setMockMethodCallHandler(const MethodChannel('lume/labs'), (call) async {
+      sent.add(call);
+      // Como o Kotlin: guarda e devolve como ficou.
+      if (call.method == 'set') {
+        (call.arguments as Map).cast<String, Object?>().forEach((k, v) => engine[k] = v is List ? Float64List.fromList(v.cast<double>()) : v);
+        return engine;
+      }
+      return call.method != 'phones'
+          ? null
+          : [
+              if ((call.arguments as Map)['query'] == '') {'name': '__tipico__', 'type': 'bud', 'source': '120'},
+              {'name': 'Sony WF-1000XM4', 'type': 'in', 'source': 'crinacle'},
+              {'name': 'HUAWEI FreeBuds 4i', 'type': 'in', 'source': 'Rtings'},
+            ];
     });
     Look.now
       ..theme = LumeTheme.preto
@@ -780,5 +824,195 @@ void main() {
     await settle(tester);
     await openLyrics(tester);
     await shot(tester, '69-letra-grande');
+  });
+
+  Map<Object?, Object?> lastSet() => sent.lastWhere((c) => c.method == 'set').arguments as Map;
+
+  Future<void> openLabs(WidgetTester tester) async {
+    await open(tester);
+    shell(tester).goTo(LumeTab.labs);
+    await settle(tester);
+  }
+
+  testWidgets('o nome do fone aparece inteiro, com a marca', (tester) async {
+    await open(tester);
+    player
+      ..apply({'output': {'kind': 'bluetooth', 'name': 'HUAWEI FreeBuds Lite 10i', 'bitPerfect': false}})
+      ..heard.value = (id: 1, file: (codec: 'FLAC', bits: 24, rate: 192000));
+    shell(tester).openPlayer();
+    await settle(tester);
+    await shot(tester, '70-fone');
+    final name = tester.renderObject<RenderParagraph>(find.descendant(of: find.text('HUAWEI FreeBuds Lite 10i'), matching: find.byType(RichText)));
+    expect(name.didExceedMaxLines, isFalse);
+    expect(find.text('FLAC 24/192'), findsOneWidget);
+    player.apply({'output': {'kind': 'speaker', 'name': '', 'bitPerfect': false}});
+    await settle(tester);
+    expect(find.text('FLAC, 24 bits, 192 kHz'), findsOneWidget);
+  });
+
+  testWidgets('Labs: estilos, bandas e voltar ao original', (tester) async {
+    await openLabs(tester);
+    await shot(tester, '71-labs');
+    expect(find.text('Som natural: nenhum ajuste ligado.'), findsOneWidget);
+    await tester.tap(find.text('JM-1'));
+    await settle(tester);
+    expect(lastSet()['preset'], 'JM-1');
+    expect(find.text('O som neutro do Lume'), findsOneWidget);
+    await shot(tester, '72-labs-jm1');
+    // Arrastar a banda de 31 Hz até o topo.
+    final band = find.bySemanticsLabel('31 hertz');
+    final hand = await tester.startGesture(tester.getCenter(band));
+    for (var i = 0; i < 10; i++) {
+      await hand.moveBy(const Offset(0, -12));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await hand.up();
+    await settle(tester);
+    expect(LabsLink.labs.value!.gains.first, 12);
+    expect((lastSet()['gains']! as List).first, 12);
+    expect(find.text('Personalizado'), findsOneWidget);
+    await tester.tap(find.text('Voltar ao original'));
+    await settle(tester);
+    expect(LabsLink.labs.value!.changesSound, isFalse);
+    await tester.tap(find.text('Desfazer'));
+    await settle(tester);
+    expect(LabsLink.labs.value!.changesSound, isTrue);
+    // Escondeu o aviso sozinho: nada fica preso na tela.
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    expect(find.text('Desfazer'), findsNothing);
+  });
+
+  testWidgets('Labs: um ajuste de cada vez para o motor, e o eco velho não puxa o controle', (tester) async {
+    await open(tester);
+    LabsLink.change({'bass': 100});
+    LabsLink.change({'bass': 200});
+    LabsLink.change({'bass': 300});
+    LabsLink.receive({'labs': _labs({'bass': 100})});
+    expect(LabsLink.labs.value!.n('bass'), 300);
+    await settle(tester);
+    expect([for (final c in sent) if (c.method == 'set') (c.arguments as Map)['bass']], [100, 300]);
+    LabsLink.receive({'labs': _labs({'bass': 500})});
+    expect(LabsLink.labs.value!.n('bass'), 500);
+  });
+
+  testWidgets('Labs: efeitos, nightcore no lugar do slowed e uma parte por vez', (tester) async {
+    await openLabs(tester);
+    await tester.scrollUntilVisible(find.text('Efeitos'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('Efeitos'));
+    await settle(tester);
+    await shot(tester, '73-labs-efeitos');
+    await tester.ensureVisible(find.text('Ligar o clássico'));
+    await tester.tap(find.text('Ligar o clássico'));
+    await settle(tester);
+    expect(lastSet(), {'slowed': true, 'slowSpeed': 85, 'reverb': 45});
+    await shot(tester, '74-labs-slowed');
+    await tester.ensureVisible(find.text('Nightcore'));
+    await settle(tester);
+    await tester.tap(find.text('Nightcore'));
+    await settle(tester);
+    expect(LabsLink.labs.value!.slowed, isFalse);
+    expect(LabsLink.labs.value!.speed, 125);
+    await tester.ensureVisible(find.text('Reprodução'));
+    await settle(tester);
+    await tester.tap(find.text('Reprodução'));
+    await settle(tester);
+    expect(find.text('Modo diversão'), findsNothing);
+    await shot(tester, '75-labs-reproducao');
+    await tester.tap(find.text('Bit perfect'));
+    await settle(tester);
+    expect(lastSet(), {'bitPerfect': true});
+    expect(find.text('Ligado, esperando um DAC ou fone USB'), findsOneWidget);
+  });
+
+  testWidgets('Labs: perfil do fone', (tester) async {
+    await openLabs(tester);
+    await tester.ensureVisible(find.text('Fone e palco'));
+    await settle(tester);
+    await tester.tap(find.text('Fone e palco'));
+    await settle(tester);
+    await tester.tap(find.text('Meu fone'));
+    await settle(tester);
+    await shot(tester, '76-labs-busca-fone');
+    await tester.tap(find.text('HUAWEI FreeBuds 4i'));
+    await settle(tester);
+    expect(sent.last.arguments, {'mine': 'HUAWEI FreeBuds 4i|in', 'target': '', 'amount': 100});
+    LabsLink.receive({'labs': _labs({'hpMine': 'HUAWEI FreeBuds 4i|in', 'proEq': true})});
+    await settle(tester);
+    expect(find.text('HUAWEI FreeBuds 4i · In-ear'), findsOneWidget);
+    await shot(tester, '77-labs-fone');
+  });
+
+  testWidgets('Modo Pro: desenhar, salvar e a tela cheia', (tester) async {
+    await openLabs(tester);
+    LabsLink.change({'proEq': true});
+    await settle(tester);
+    await tester.ensureVisible(find.text('Desenhar'));
+    await settle(tester);
+    await tester.tap(find.text('Desenhar'));
+    await settle(tester);
+    final curve = find.byWidgetPredicate((w) => w is CustomPaint && w.painter.runtimeType.toString() == '_CurvePainter');
+    final box = tester.getRect(curve);
+    final hand = await tester.startGesture(box.topLeft + const Offset(4, 10));
+    for (var i = 0; i < 12; i++) {
+      await hand.moveBy(Offset(box.width / 12.5, 5));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await hand.up();
+    await settle(tester);
+    final gains = LabsLink.labs.value!.proGains;
+    // Descendo da esquerda para a direita, sem buraco nenhum no caminho.
+    expect([for (var i = 1; i < 31; i++) gains[i] <= gains[i - 1]], everyElement(isTrue));
+    expect(gains[2], greaterThan(5));
+    await shot(tester, '78-labs-pro');
+    Navigator.of(tester.element(find.byType(Shell))).push(LiftRoute(const ProEqScreen(), name: 'equalizador'));
+    await settle(tester);
+    await tester.tap(find.text('V').last);
+    await settle(tester);
+    expect(LabsLink.labs.value!.proPreset, 'V');
+    await tester.tap(find.text('Salvar como meu').last);
+    await settle(tester);
+    await shot(tester, '80-labs-salvar');
+    await tester.enterText(find.byType(TextField), 'Ônibus');
+    await settle(tester);
+    await tester.tap(find.text('Salvar'));
+    await settle(tester);
+    expect(LabsLink.saved.value.pro.single.name, 'Ônibus');
+    expect(LabsLink.labs.value!.proPreset, 'Ônibus');
+    await shot(tester, '79-labs-tela-cheia');
+    await tester.tap(find.text('Apagar').last);
+    await settle(tester);
+    expect(LabsLink.saved.value.pro, isEmpty);
+    await tester.tap(find.text('Desfazer').last);
+    await settle(tester);
+    expect(LabsLink.saved.value.pro, hasLength(1));
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byType(ProEqScreen), findsNothing);
+  });
+
+  testWidgets('Labs no player e em letra grande, tema claro', (tester) async {
+    await open(tester);
+    LabsLink.change({'preset': 'V', 'gains': LabsLink.presets.last.gains, 'echo': 20});
+    shell(tester).openPlayer();
+    await settle(tester);
+    await tester.tap(find.text('Labs'));
+    await settle(tester);
+    await shot(tester, '81-player-labs');
+    await tester.drag(find.text('Graves reforçados'), const Offset(0, -500));
+    await settle(tester);
+    await shot(tester, '82-player-labs-2');
+    await tester.drag(find.text('Slowed'), const Offset(0, 900));
+    await settle(tester);
+    Look.now.change(theme: LumeTheme.claro);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await settle(tester);
+    await shot(tester, '84-player-labs-claro');
+    await tester.tap(find.bySemanticsLabel('Abrir o Labs completo'));
+    await settle(tester);
+    expect(shell(tester).tab.value, LumeTab.labs);
+    expect(find.byType(EqBands), findsOneWidget);
+    await shot(tester, '83-labs-claro-grande');
   });
 }

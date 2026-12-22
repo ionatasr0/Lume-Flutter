@@ -47,6 +47,7 @@ class MainActivity : FlutterActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var bridge: PlayerBridge? = null
     private var lyrics: LyricsBridge? = null
+    private var labs: LabsBridge? = null
     private var pending: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,6 +69,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         bridge = PlayerBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         lyrics = LyricsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        labs = LabsBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lume/library").setMethodCallHandler { call, result ->
             when (call.method) {
                 "permission" -> askPermission(result)
@@ -175,6 +177,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         bridge?.close()
         lyrics?.close()
+        labs?.close()
         scope.cancel()
         if (!isChangingConfigurations) Playback.release()
         super.onDestroy()

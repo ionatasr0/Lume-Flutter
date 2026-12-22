@@ -2,6 +2,7 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lume_mini/icons.dart';
 import 'package:lume_mini/look.dart';
+import 'package:lume_mini/labs.dart';
 import 'package:lume_mini/lyrics.dart';
 import 'package:lume_mini/order.dart';
 import 'package:lume_mini/queue_list.dart';
@@ -29,10 +30,11 @@ void main() {
     expect(khz(22050), '22,05 kHz');
   });
 
-  test('nome curto do fone', () {
-    expect(shortOutput('HUAWEI FreeBuds SE 5 MAX'), 'FreeBuds SE 5 MAX');
-    expect(shortOutput('JBL GO 4'), 'JBL GO 4');
-    expect(shortOutput('Alguma Caixa Muito Grande'), 'Alguma Caixa Muito Grande');
+  test('arquivo bem curto, para caber o nome do fone', () {
+    const song = Song(id: 1, title: '', artist: '', albumId: 0, durationMs: 0, uri: '', format: 'FLAC', lossless: true);
+    expect(shortFileLine(song, (codec: 'FLAC', bits: 16, rate: 44100)), 'FLAC 16/44,1');
+    expect(shortFileLine(song, (codec: 'MP3', bits: 16, rate: 44100)), 'MP3, 44,1 kHz');
+    expect(shortFileLine(song, null), 'FLAC, sem perdas');
   });
 
   test('busca sem acento', () => expect(fold('Canção É Ñ'), 'cancao e n'));
@@ -108,6 +110,27 @@ void main() {
       t.step(0.033, -99);
     }
     expect(t.value, lessThan(0.05));
+  });
+
+  test('equalizações salvas', () {
+    var l = const EqLibrary().save(' Minha\tEQ 1 ', const [1], pro: false);
+    expect(l.simple.single.name, 'Minha EQ 1');
+    expect(l.suggest(pro: false), 'Minha EQ 2');
+    l = l.save('minha eq 1', const [2], pro: false);
+    expect(l.simple.single.gains, [2]);
+    expect(l.problem('Personalizado', pro: false), contains('nome do app'));
+    expect(l.problem('Minha EQ 1', pro: false), isNull);
+    l = l.save('Outra', const [3], pro: false);
+    expect(l.problem('Outra', pro: false, renaming: 'Minha EQ 1'), contains('Já existe'));
+    expect([for (final e in l.rename('outra', 'Nova', pro: false).simple) e.name], ['minha eq 1', 'Nova']);
+    expect(l.remove('OUTRA', pro: false).simple, hasLength(1));
+  });
+
+  test('bandas e valores do Labs', () {
+    expect([hertz(proHertz.first), hertz(proHertz[16]), hertz(proHertz.last), hertz(1000)], ['20', '707', '20k', '1k']);
+    expect([decibels(0), decibels(2.5), decibels(-3)], ['0', '+2,5', '−3']);
+    expect(times(85), '0,85×');
+    expect(Phone.parse('Sony|XM|in')!.name, 'Sony|XM');
   });
 
   test('todos os ícones têm desenho dentro do quadrado', () {

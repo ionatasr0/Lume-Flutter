@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'art.dart';
 import 'diary.dart';
 import 'icons.dart';
+import 'labs_panel.dart';
 import 'lyrics_panel.dart';
 import 'menu.dart';
 import 'motion.dart';
@@ -236,7 +237,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           Expanded(
             child: pane == _Pane.letras
                 ? LyricsPanel(player: widget.player, song: song)
-                : Center(child: Text('Equalizador, slowed e nightcore chegam na etapa 5.', textAlign: TextAlign.center, style: c.small.copyWith(color: _warm))),
+                : PlayerLabs(player: widget.player),
           ),
         ],
       ),
@@ -448,21 +449,36 @@ class SoundLine extends StatelessWidget {
         builder: (context, _) {
           final (:kind, :name, :bitPerfect) = player.output.value;
           final heard = player.heard.value;
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Drawn(kind == 'speaker' ? Glyphs.speaker : Glyphs.headphones, size: 16, color: _warm),
-                const SizedBox(width: 7),
-                Flexible(child: Text(shortOutput(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
-                Container(margin: const EdgeInsets.symmetric(horizontal: 12), width: 1, height: 12, color: _on(0.3)),
-                Drawn(Glyphs.file, size: 16, color: bitPerfect ? c.accent : _warm),
-                const SizedBox(width: 7),
-                if (bitPerfect) Padding(padding: const EdgeInsets.only(right: 7), child: Text('Bit perfect', style: style.copyWith(color: c.accent))),
-                Text(fileLine(song, heard?.id == song.id ? heard!.file : null), maxLines: 1, style: style),
-              ],
-            ),
+          final file = heard?.id == song.id ? heard!.file : null;
+          return LayoutBuilder(
+            builder: (context, box) {
+              // O nome do fone sai sempre inteiro, com a marca. Se faltar espaço, quem encurta é o arquivo.
+              final painter = TextPainter(textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context), maxLines: 1);
+              double width(String text) => (painter
+                    ..text = TextSpan(text: text, style: style)
+                    ..layout())
+                  .width;
+              final full = fileLine(song, file);
+              final room = box.maxWidth - 2 * 10 - 2 * (16 + 7) - 25 - (bitPerfect ? width('Bit perfect') + 7 : 0);
+              final text = width(name) + width(full) < room ? full : shortFileLine(song, file);
+              painter.dispose();
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Drawn(kind == 'speaker' ? Glyphs.speaker : Glyphs.headphones, size: 16, color: _warm),
+                    const SizedBox(width: 7),
+                    Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
+                    Container(margin: const EdgeInsets.symmetric(horizontal: 12), width: 1, height: 12, color: _on(0.3)),
+                    Drawn(Glyphs.file, size: 16, color: bitPerfect ? c.accent : _warm),
+                    const SizedBox(width: 7),
+                    if (bitPerfect) Padding(padding: const EdgeInsets.only(right: 7), child: Text('Bit perfect', style: style.copyWith(color: c.accent))),
+                    Text(text, maxLines: 1, style: style),
+                  ],
+                ),
+              );
+            },
           );
         },
       ),
@@ -577,6 +593,7 @@ class _SeekBarState extends State<SeekBar> with SingleTickerProviderStateMixin {
           return Column(
             children: [
               Semantics(
+                container: true,
                 slider: true,
                 label: 'Posição da música',
                 value: '${clock(shown)} de ${clock(total)}',

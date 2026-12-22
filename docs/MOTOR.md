@@ -9,6 +9,7 @@ Copiado de `ionatasr0/Lume-Player`, branch `main`, commit `d3ccef9`. O original 
 | `kotlin/com/interbus/ondaplayer/playback/` | veja abaixo |
 | `kotlin/com/interbus/ondaplayer/data/` | igual, só os arquivos que o motor e a biblioteca usam |
 | `kotlin/com/interbus/ondaplayer/lyrics/` | igual, sem mudanças |
+| `assets/fones.bin` | igual: medições de fones do projeto AutoEq (licença MIT, no texto ao lado) |
 | `res/drawable/ntf_*.xml` | igual |
 
 O pacote `com.interbus.ondaplayer.engine` não pode mudar de nome: o C++ procura os métodos por ele.

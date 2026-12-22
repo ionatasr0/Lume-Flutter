@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'diary.dart';
+import 'labs.dart';
 import 'library.dart';
 import 'look.dart';
 import 'lyrics.dart';
@@ -23,6 +24,7 @@ Future<void> main() async {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
   ).wait;
   LyricsLink.connect();
+  LabsLink.connect();
   final player = LumePlayer()..connect();
   runApp(LumeApp(player: player, store: SongStore(player)));
 }

@@ -7,6 +7,6 @@ flutter create --platforms=android --org com.jonatas --project-name lume_mini . 
 main=android/app/src/main
 rm -rf $main/kotlin
 cp android_overlay/AndroidManifest.xml $main/AndroidManifest.xml
-cp -r android_overlay/kotlin android_overlay/cpp $main/
+cp -r android_overlay/kotlin android_overlay/cpp android_overlay/assets $main/
 cp -r android_overlay/res/. $main/res/
 cp android_overlay/app/* android/app/

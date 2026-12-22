@@ -232,7 +232,7 @@ class _TapState extends State<Tap> {
       ),
     );
     if (widget.press != null) out = PressScale(pressed: _pressed, to: widget.press!, child: out);
-    return widget.label == null ? out : Semantics(button: true, label: widget.label, excludeSemantics: true, onTap: widget.onTap, child: out);
+    return widget.label == null ? out : Semantics(container: true, button: true, label: widget.label, excludeSemantics: true, onTap: widget.onTap, child: out);
   }
 }
 
@@ -535,10 +535,10 @@ class FitTitle extends StatelessWidget {
       );
 }
 
-/// Corredor de aviso curto embaixo da tela.
-void say(BuildContext context, String text) => ScaffoldMessenger.of(context)
+/// Aviso curto embaixo da tela. [lift] sobe ele para não tapar botões.
+void say(BuildContext context, String text, {VoidCallback? undo, double lift = 0}) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
-  ..showSnackBar(SnackBar(content: Text(text)));
+  ..showSnackBar(SnackBar(content: Text(text), persist: false, margin: EdgeInsets.fromLTRB(15, 5, 15, 10 + lift), action: undo == null ? null : SnackBarAction(label: 'Desfazer', onPressed: undo)));
 
 /// Altura de uma linha de texto em [style], com o tamanho de letra que a pessoa escolheu no Android.
 double lineHeight(BuildContext context, TextStyle style) {

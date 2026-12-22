@@ -7,6 +7,7 @@ import 'collection_page.dart';
 import 'dock.dart';
 import 'folders_tab.dart';
 import 'icons.dart';
+import 'labs_screen.dart';
 import 'look.dart';
 import 'motion.dart';
 import 'player.dart';
@@ -107,6 +108,12 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
   }
 
   void openSearch() => openPage('busca', SearchScreen(player: widget.player, store: widget.store));
+
+  /// Do player para a aba Labs inteira.
+  void openLabs() {
+    playerSlide.close();
+    goTo(LumeTab.labs);
+  }
 
   /// Do player ou da fila, os dois descem e a tela aparece por baixo.
   void _reveal(String name, Widget page) {
@@ -224,7 +231,7 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
           TracksScreen(player: widget.player, store: widget.store),
           CollectionTab(player: widget.player, store: widget.store),
           FoldersTab(player: widget.player, store: widget.store),
-          const _Soon('Labs', 'Equalizador, slowed, nightcore e bit perfect chegam na etapa 5.'),
+          LabsScreen(player: widget.player),
         ],
       );
 }
@@ -273,28 +280,4 @@ class LiftRoute extends PageRouteBuilder<void> {
         );
 
   static final _lift = SpringCurve(Motion.soft, 0.42);
-}
-
-/// Aba que ainda não chegou nesta versão de teste.
-class _Soon extends StatelessWidget {
-  const _Soon(this.title, this.text);
-
-  final String title;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(height: 44, child: Align(alignment: Alignment.centerLeft, child: Text(title, style: context.c.pageTitle))),
-              const SizedBox(height: 16),
-              Text(text, style: context.c.small),
-            ],
-          ),
-        ),
-      );
 }
