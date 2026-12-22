@@ -186,6 +186,51 @@ class MenuSegments extends StatelessWidget {
   }
 }
 
+/// Escolha única com nomes compridos: um embaixo do outro.
+class MenuChoices extends StatelessWidget {
+  const MenuChoices(this.options, this.selected, this.onPick, {super.key});
+
+  final List<String> options;
+  final int selected;
+  final ValueChanged<int> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: _tile(c), borderRadius: Corner.segment),
+      child: Column(
+        spacing: 2,
+        children: [
+          for (final (i, option) in options.indexed)
+            Semantics(
+              selected: i == selected,
+              child: Tap(
+                onTap: () => onPick(i),
+                label: option,
+                color: i == selected ? c.accent : Colors.transparent,
+                radius: Corner.segmentItem,
+                child: SizedBox(
+                  height: 44,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(option, maxLines: 1, overflow: TextOverflow.ellipsis, style: c.body.copyWith(fontSize: 13, color: i == selected ? c.accentInk : c.text))),
+                        if (i == selected) Drawn(Glyphs.check, size: 16, color: c.accentInk),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Lista, 2×2, 3×3 ou 4×4, com o desenho de cada um.
 class MenuGrids extends StatelessWidget {
   const MenuGrids(this.selected, this.onPick, {super.key, this.from = 1});

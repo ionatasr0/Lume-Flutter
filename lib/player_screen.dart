@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'art.dart';
 import 'diary.dart';
 import 'icons.dart';
+import 'lyrics_panel.dart';
 import 'menu.dart';
 import 'motion.dart';
 import 'player.dart';
@@ -170,7 +171,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   },
                   child: KeyedSubtree(
                     key: ValueKey(_pane),
-                    child: _pane == _Pane.player ? _coverPane(context, song) : _smallPane(context, song),
+                    child: _pane == _Pane.player ? _coverPane(context, song) : _smallPane(context, song, _pane),
                   ),
                 ),
               ),
@@ -210,7 +211,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       );
 
   /// Cabeçalho pequeno de Letras e Labs.
-  Widget _smallPane(BuildContext context, Song song) {
+  Widget _smallPane(BuildContext context, Song song, _Pane pane) {
     final c = context.c;
     return Padding(
       padding: EdgeInsets.fromLTRB(24, MediaQuery.viewPaddingOf(context).top + 60, 24, 0),
@@ -233,13 +234,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
             ],
           ),
           Expanded(
-            child: Center(
-              child: Text(
-                _pane == _Pane.letras ? 'As letras chegam na etapa 4.' : 'Equalizador, slowed e nightcore chegam na etapa 5.',
-                textAlign: TextAlign.center,
-                style: c.small.copyWith(color: _warm),
-              ),
-            ),
+            child: pane == _Pane.letras
+                ? LyricsPanel(player: widget.player, song: song)
+                : Center(child: Text('Equalizador, slowed e nightcore chegam na etapa 5.', textAlign: TextAlign.center, style: c.small.copyWith(color: _warm))),
           ),
         ],
       ),

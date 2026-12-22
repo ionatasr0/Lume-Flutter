@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'diary.dart';
 import 'library.dart';
 import 'look.dart';
+import 'lyrics.dart';
 import 'player.dart';
 import 'shell.dart';
 import 'song_store.dart';
@@ -21,6 +22,7 @@ Future<void> main() async {
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]),
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
   ).wait;
+  LyricsLink.connect();
   final player = LumePlayer()..connect();
   runApp(LumeApp(player: player, store: SongStore(player)));
 }

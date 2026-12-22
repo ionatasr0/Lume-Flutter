@@ -2,6 +2,7 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lume_mini/icons.dart';
 import 'package:lume_mini/look.dart';
+import 'package:lume_mini/lyrics.dart';
 import 'package:lume_mini/order.dart';
 import 'package:lume_mini/queue_list.dart';
 import 'package:lume_mini/shelves.dart';
@@ -70,6 +71,43 @@ void main() {
     expect(edgeScroll(pointerY: 300, viewport: 600, row: 68, seconds: 0.016), 0);
     expect(edgeScroll(pointerY: 0, viewport: 600, row: 68, seconds: 0.016), lessThan(-10));
     expect(edgeScroll(pointerY: 600, viewport: 600, row: 68, seconds: 0.016), greaterThan(10));
+  });
+
+  test('sílabas viram palavras e enchem no ritmo', () {
+    final words = joinWords(['Pa', 'la', 'vra ', 'só', ' fim'], [100, 200, 300, 600, 9000], [200, 300, 500, -1, -1], 9400);
+    expect([for (final w in words) w.text], ['Palavra', 'só', 'fim']);
+    expect(words[0].starts, [100, 200, 300]);
+    expect(words[0].ends, [2, 4, 7]);
+    // Sem fim marcado, a palavra não fica enchendo até a próxima chegar.
+    expect([for (final w in words) w.end], [500, 3100, 9400]);
+    expect(words[0].progress(100), 0);
+    expect(words[0].progress(200), closeTo(2 / 7, 0.001));
+    expect(words[0].progress(400), closeTo(5.5 / 7, 0.001));
+    expect(words[0].progress(500), 1);
+  });
+
+  test('verso da vez, voz de fundo e sincronia', () {
+    final l = Lyrics(rows: const [LyricRow(at: 0, end: 4000, pause: true), LyricRow(at: 4000, end: 6000), LyricRow(at: 6500, end: -1)]);
+    expect([for (final t in [-1, 0, 3999, 4000, 6499, 99999]) l.rowAt(t)], [-1, 0, 0, 1, 1, 2]);
+    final row = LyricRow(at: 0, end: 100, back: joinWords(['uh'], [80], [300], 300), backEnd: 300);
+    expect([for (final t in [79, 80, 299, 300]) row.backSings(t)], [false, true, true, false]);
+    expect([shiftLabel(0), shiftLabel(500), shiftLabel(-1000)], ['0 s', '+0,5 s', '−1,0 s']);
+  });
+
+  test('intensidade sobe no trecho forte e assenta no silêncio', () {
+    final t = IntensityTracker();
+    for (var i = 0; i < 100; i++) {
+      t.step(0.033, -20);
+    }
+    expect(t.value, lessThan(0.05));
+    for (var i = 0; i < 15; i++) {
+      t.step(0.033, -8);
+    }
+    expect(t.value, greaterThan(0.7));
+    for (var i = 0; i < 150; i++) {
+      t.step(0.033, -99);
+    }
+    expect(t.value, lessThan(0.05));
   });
 
   test('todos os ícones têm desenho dentro do quadrado', () {

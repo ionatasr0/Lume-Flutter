@@ -4,6 +4,8 @@ import 'diagnosis_screen.dart';
 import 'dock.dart';
 import 'icons.dart';
 import 'look.dart';
+import 'lyrics.dart';
+import 'lyrics_settings.dart';
 import 'player.dart';
 import 'shell.dart';
 import 'song.dart';
@@ -11,7 +13,7 @@ import 'song_store.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// Ajustes desta versão de teste: só o que muda a aparência, a biblioteca e o Diagnóstico.
+/// Ajustes desta versão de teste: só o que muda a aparência, as letras, a biblioteca e o Diagnóstico.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.player, required this.store});
 
@@ -63,6 +65,11 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           note('Botões, chaves, barra de progresso e abas ativas usam essa cor. O lilás é o padrão.'),
+          group('Letras'),
+          ValueListenableBuilder(
+            valueListenable: LyricsLink.config,
+            builder: (context, cfg, _) => _Row(Glyphs.lyrics, 'Letras', cfg.summary, () => Shell.of(context).openPage('letras', const LyricsSettings())),
+          ),
           group('Biblioteca'),
           ListenableBuilder(
             listenable: store,

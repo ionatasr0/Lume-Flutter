@@ -7,7 +7,9 @@ import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lume_mini/art.dart';
+import 'package:lume_mini/karaoke.dart';
 import 'package:lume_mini/look.dart';
+import 'package:lume_mini/lyrics.dart';
 import 'package:lume_mini/main.dart';
 import 'package:lume_mini/player.dart';
 import 'package:lume_mini/player_screen.dart';
@@ -68,6 +70,45 @@ Map<String, Object?> _shelves() {
   };
 }
 
+/// Uma letra como o Kotlin manda: introdução, versos palavra por palavra e um com voz de fundo.
+Map<String, Object?> _words(String text, int at, int each) {
+  final parts = text.split(' ');
+  return {
+    'texts': [for (final (i, p) in parts.indexed) i == parts.length - 1 ? p : '$p '],
+    'starts': Int64List.fromList([for (var i = 0; i < parts.length; i++) at + i * each]),
+    'ends': Int64List.fromList([for (var i = 0; i < parts.length; i++) at + (i + 1) * each]),
+  };
+}
+
+Map<String, Object?> _lyrics({bool word = true, String origin = 'Online'}) {
+  const lines = ['A rua acende devagar', 'e eu ainda sei teu nome', 'Noite adentro, sem pressa nenhuma de chegar a lugar nenhum', 'o rádio chia uma canção', 'que ninguém mais lembrou', 'Fica mais um pouco', 'fica até clarear', 'depois a gente vê'];
+  return {
+    'plain': lines.join('\n'),
+    'source': origin == 'Online' ? 'Better Lyrics (online)' : 'Arquivo .lrc da pasta',
+    'origin': origin,
+    'originLabel': origin == 'Online' ? 'Letra automática' : 'Arquivo',
+    'wordTiming': word,
+    'rows': [
+      {'at': 0, 'end': 50000},
+      for (final (i, text) in lines.indexed)
+        {
+          'at': 50000 + i * 5000,
+          'end': 54500 + i * 5000,
+          'text': text,
+          'words': word ? _words(text, 50000 + i * 5000, 4500 ~/ text.split(' ').length) : null,
+          'back': i == 2 ? _words('sem pressa, oh', 63500, 900) : null,
+        },
+    ],
+  };
+}
+
+Map<String, Object?> _answer(Map<String, Object?>? lyrics, {String choice = 'Auto', bool hasFile = false, int shift = 0, bool couldImprove = false}) =>
+    {'lyrics': lyrics, 'choice': choice, 'hasFile': hasFile, 'shift': shift, 'couldImprove': couldImprove};
+
+const _config = <String, Object?>{
+  'synced': true, 'word': true, 'glow': true, 'size': 'm', 'files': true, 'embedded': true, 'online': true, 'save': true, 'network': true, 'asked': true, 'internet': true,
+};
+
 Future<Uint8List> _picture(int seed, int px) async {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
@@ -87,6 +128,7 @@ void main() {
   final sent = <MethodCall>[];
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late LumePlayer player;
+  var answer = _answer(null);
   late Map<(int, int), Uint8List> art;
   final playing = <Object?, Object?>{
     'ids': Int64List.fromList([for (var i = 1; i <= 24; i++) i]),
@@ -178,6 +220,11 @@ void main() {
     messenger.setMockMethodCallHandler(const MethodChannel('lume/player'), (call) async {
       if (call.method != 'pulse') sent.add(call);
       return null;
+    });
+    LyricsLink.receive(_config);
+    messenger.setMockMethodCallHandler(const MethodChannel('lume/lyrics'), (call) async {
+      if (call.method != 'level') sent.add(call);
+      return switch (call.method) { 'load' => answer, 'level' => -14.0, 'hasTrack' => true, 'saved' => {'count': 3, 'status': 'achou, com tempo por palavra'}, 'pickFile' => false, _ => null };
     });
     Look.now
       ..theme = LumeTheme.preto
@@ -271,7 +318,7 @@ void main() {
     await tester.tap(find.text('Letras'));
     await settle(tester);
     await shot(tester, '8-painel');
-    expect(find.text('As letras chegam na etapa 4.'), findsOneWidget);
+    expect(find.text('Sem letra para esta música'), findsOneWidget);
     await tester.tap(find.text('Player'));
     await settle(tester);
 
@@ -607,5 +654,131 @@ void main() {
     await tester.longPress(find.text('Music'));
     await settle(tester);
     await shot(tester, '55-detalhes-grande');
+  });
+
+  Future<void> openLyrics(WidgetTester tester) async {
+    shell(tester).openPlayer();
+    await settle(tester);
+    await tester.tap(find.text('Letras'));
+    await settle(tester);
+  }
+
+  testWidgets('letra palavra por palavra: segue a música, toca no verso e solta o relógio', (tester) async {
+    answer = _answer(_lyrics());
+    await open(tester);
+    await openLyrics(tester);
+    expect(sent.any((c) => c.method == 'keepOn' && (c.arguments as Map)['on'] == true), isTrue);
+    await shot(tester, '60-letra');
+    expect(find.byType(KaraokeLine), findsNWidgets(2));
+    player.apply({...playing, 'playing': true, 'positionMs': 63900});
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await shot(tester, '61-letra-tocando');
+    player.apply({...playing, 'positionMs': 65600});
+    await settle(tester);
+    // O verso já é outro, mas a voz de fundo do anterior continua cantando.
+    await shot(tester, '62-letra-fundo');
+    expect(find.byType(KaraokeLine), findsNWidgets(2));
+    await tester.tap(find.text('que ninguém mais lembrou'));
+    expect((sent.last.arguments as Map)['ms'], 70000);
+    player.apply({...playing, 'positionMs': 20000});
+    await settle(tester);
+    await shot(tester, '63-letra-pausa');
+    expect(find.byType(PauseDot), findsOneWidget);
+    // O player desce: a tela pode apagar.
+    shell(tester).playerSlide.close();
+    await settle(tester);
+    expect((sent.lastWhere((c) => c.method == 'keepOn').arguments as Map)['on'], isFalse);
+  });
+
+  testWidgets('a quebra de linha não muda quando o verso acende', (tester) async {
+    answer = _answer(_lyrics());
+    await open(tester);
+    await openLyrics(tester);
+    final lit = tester.getSize(find.byType(KaraokeLine).first).height;
+    player.apply({...playing, 'positionMs': 70000});
+    await settle(tester);
+    expect(tester.getSize(find.textContaining('Noite adentro, sem')).height, lit);
+  });
+
+  testWidgets('menu da letra: escolher, sincronia e arquivo', (tester) async {
+    answer = _answer(_lyrics(word: false, origin: 'File'), hasFile: true);
+    await open(tester);
+    await openLyrics(tester);
+    await shot(tester, '64-letra-linha');
+    await tester.tap(find.bySemanticsLabel(RegExp('^Letra: Arquivo')));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Mais cedo'));
+    await settle(tester);
+    expect(sent.lastWhere((c) => c.method == 'shift').arguments, {'id': 1, 'ms': -500});
+    expect(find.text('Sincronia · −0,5 s'), findsOneWidget);
+    await shot(tester, '65-letra-menu');
+    await tester.tap(find.text('Da faixa'));
+    await settle(tester);
+    expect(sent.lastWhere((c) => c.method == 'choose').arguments, {'id': 1, 'choice': 'Track'});
+    expect(sent.last.method, 'load');
+  });
+
+  testWidgets('sem letra e a pergunta da busca online', (tester) async {
+    answer = _answer(null, couldImprove: true);
+    await open(tester);
+    LyricsLink.receive({..._config, 'network': false, 'asked': false});
+    await openLyrics(tester);
+    await shot(tester, '66-letra-pergunta');
+    await tester.tap(find.text('Sempre permitir'));
+    await settle(tester);
+    expect(sent.lastWhere((c) => c.method == 'answer').arguments, {'allow': true});
+    // O Kotlin confirma a permissão: busca de novo, agora com rede.
+    sent.clear();
+    answer = _answer(_lyrics());
+    LyricsLink.receive(_config);
+    await settle(tester);
+    expect(sent.where((c) => c.method == 'load'), hasLength(1));
+    expect(find.byType(KaraokeLine), findsWidgets);
+  });
+
+  testWidgets('sem letra: escolher um arquivo que não é letra avisa', (tester) async {
+    answer = _answer(null);
+    await open(tester);
+    await openLyrics(tester);
+    await shot(tester, '67-sem-letra');
+    await tester.tap(find.text('Escolher arquivo .lrc'));
+    await settle(tester);
+    expect(find.textContaining('não parece uma letra'), findsOneWidget);
+  });
+
+  testWidgets('a letra que chega atrasada entra; a de outra música não', (tester) async {
+    answer = _answer(null);
+    await open(tester);
+    await openLyrics(tester);
+    answer = _answer(_lyrics());
+    LyricsLink.receive({'arrived': 2});
+    await settle(tester);
+    expect(find.text('Sem letra para esta música'), findsOneWidget);
+    LyricsLink.receive({'arrived': 1});
+    await settle(tester);
+    expect(find.text('Sem letra para esta música'), findsNothing);
+  });
+
+  testWidgets('Ajustes de letra', (tester) async {
+    answer = _answer(_lyrics());
+    await open(tester);
+    await tester.tap(find.bySemanticsLabel('Ajustes'));
+    await settle(tester);
+    await tester.tap(find.text('Palavra por palavra quando disponível'));
+    await settle(tester);
+    await shot(tester, '68-ajustes-letras');
+    await tester.tap(find.text('Palavra por palavra quando disponível'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Grande'));
+    await settle(tester);
+    expect((sent.lastWhere((c) => c.method == 'set').arguments as Map)['word'], isFalse);
+    expect((sent.last.arguments as Map)['size'], 'g');
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await settle(tester);
+    await openLyrics(tester);
+    await shot(tester, '69-letra-grande');
   });
 }

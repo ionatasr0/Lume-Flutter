@@ -1,6 +1,7 @@
 package com.jonatas.lume_mini
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
@@ -45,6 +46,7 @@ class MainActivity : FlutterActivity() {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var bridge: PlayerBridge? = null
+    private var lyrics: LyricsBridge? = null
     private var pending: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,6 +67,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         bridge = PlayerBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        lyrics = LyricsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lume/library").setMethodCallHandler { call, result ->
             when (call.method) {
                 "permission" -> askPermission(result)
@@ -159,6 +162,11 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    @Deprecated("O FlutterActivity ainda usa este caminho")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (lyrics?.onPicked(requestCode, data) != true) @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onStop() {
         super.onStop()
         OndaSettings.flushLabs()
@@ -166,6 +174,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         bridge?.close()
+        lyrics?.close()
         scope.cancel()
         if (!isChangingConfigurations) Playback.release()
         super.onDestroy()

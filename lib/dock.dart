@@ -9,19 +9,22 @@ import 'shell.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// A base do app: um bloco sólido com o miniplayer e as abas, só ícones. Nas telas abertas por cima
-/// das abas, sobra o miniplayer num cartão solto.
+/// A base do app: a barra de abas, só ícones, e o miniplayer solto acima dela. Nas telas abertas por
+/// cima das abas, a barra some e o miniplayer desce.
 class Dock extends StatefulWidget {
   const Dock({super.key, required this.player, required this.showTabs});
 
   final LumePlayer player;
   final bool showTabs;
 
-  static const mini = 62.0;
+  static const mini = 60.0;
+
+  /// O vão entre o miniplayer e a barra.
+  static const gap = 10.0;
   static const tabs = 53.0;
 
   /// Espaço que as páginas deixam livre embaixo.
-  static double space(BuildContext context, {bool withTabs = false}) => MediaQuery.viewPaddingOf(context).bottom + mini + (withTabs ? tabs : 12) + 12;
+  static double space(BuildContext context, {bool withTabs = false}) => MediaQuery.viewPaddingOf(context).bottom + mini + gap + (withTabs ? tabs : 0) + 14;
 
   @override
   State<Dock> createState() => _DockState();
@@ -57,35 +60,67 @@ class _DockState extends State<Dock> with SingleTickerProviderStateMixin {
         duration: const Duration(milliseconds: 320),
         curve: SpringCurve(Motion.soft, 0.32),
         alignment: Alignment.topCenter,
-        child: id == null ? const SizedBox(width: double.infinity) : MiniPlayer(player: widget.player, flat: widget.showTabs),
+        child: id == null
+            ? const SizedBox(width: double.infinity)
+            : Stack(
+                children: [
+                  // A lista se desfaz atrás do miniplayer, em vez de passar inteira pelo vão.
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c.bg.withValues(alpha: 0), c.bg.withValues(alpha: 0.9)])),
+                      ),
+                    ),
+                  ),
+                  Padding(padding: const EdgeInsets.fromLTRB(12, 14, 12, Dock.gap), child: MiniPlayer(player: widget.player)),
+                ],
+              ),
       ),
     );
-    if (!widget.showTabs) {
-      return DecoratedBox(
-        decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c.bg.withValues(alpha: 0), c.bg.withValues(alpha: 0.85)])),
-        child: Padding(padding: EdgeInsets.fromLTRB(12, 6, 12, 6 + inset), child: mini),
-      );
-    }
+    final bar = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      excludeFromSemantics: true,
+      child: ColoredBox(
+        color: c.surface,
+        child: Column(
+          children: [
+            SizedBox(height: 1, width: double.infinity, child: ColoredBox(color: c.line)),
+            SizedBox(height: Dock.tabs - 1, child: _Tabs(entrance: _entrance, pop: pop)),
+          ],
+        ),
+      ),
+    );
+    final full = Dock.tabs + inset;
     return AnimatedBuilder(
       animation: _entrance,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {},
-        excludeFromSemantics: true,
-        child: ColoredBox(
-          color: c.surface,
-          child: Padding(
-            padding: EdgeInsets.only(bottom: inset),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                mini,
-                SizedBox(height: 1, width: double.infinity, child: ColoredBox(color: c.line)),
-                SizedBox(height: Dock.tabs - 1, child: _Tabs(entrance: _entrance, pop: pop)),
-              ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          mini,
+          TweenAnimationBuilder(
+            tween: Tween<double>(end: widget.showTabs ? 1 : 0),
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.fastOutSlowIn,
+            child: bar,
+            builder: (context, shown, child) => ColoredBox(
+              color: c.bg.withValues(alpha: 0.9),
+              child: SizedBox(
+                width: double.infinity,
+                height: inset + (full - inset) * shown,
+                child: shown == 0
+                    ? null
+                    : IgnorePointer(
+                        ignoring: !widget.showTabs,
+                        child: ExcludeSemantics(
+                          excluding: !widget.showTabs,
+                          child: ClipRect(child: OverflowBox(alignment: Alignment.topCenter, minHeight: full, maxHeight: full, child: Opacity(opacity: shown, child: child))),
+                        ),
+                      ),
+              ),
             ),
           ),
-        ),
+        ],
       ),
       builder: (context, child) => FractionalTranslation(translation: Offset(0, (1 - _at(0.25, _rise)) * 1.4), child: child),
     );
@@ -163,14 +198,11 @@ class _TabsState extends State<_Tabs> {
   }
 }
 
-/// A faixa atual: a linha no topo é o progresso. Tocar ou puxar para cima abre o player.
+/// A faixa atual, numa pílula solta: a linha embaixo é o progresso. Tocar ou puxar para cima abre o player.
 class MiniPlayer extends StatefulWidget {
-  const MiniPlayer({super.key, required this.player, required this.flat});
+  const MiniPlayer({super.key, required this.player});
 
   final LumePlayer player;
-
-  /// Dentro da base sólida; senão, um cartão solto.
-  final bool flat;
 
   @override
   State<MiniPlayer> createState() => _MiniPlayerState();
@@ -197,9 +229,8 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     final c = context.c;
     final player = widget.player;
-    final flat = widget.flat;
-    final color = flat ? c.surface : Color.alphaBlend(c.float, c.bg);
-    const corner = BorderRadius.all(Radius.circular(22));
+    final color = Color.alphaBlend(c.float, c.bg);
+    const corner = BorderRadius.all(Radius.circular(Dock.mini / 2));
     final progress = PositionBuilder(
       player: player,
       every: const Duration(milliseconds: 500),
@@ -223,15 +254,15 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
         type: MaterialType.transparency,
         child: InkWell(
           onTap: Shell.of(context).openPlayer,
-          borderRadius: flat ? null : corner,
+          borderRadius: corner,
           child: SizedBox(
-            height: flat ? Dock.mini : 58,
+            height: Dock.mini - 2,
             child: Stack(
               children: [
-                Positioned(left: flat ? 0 : 18, right: flat ? 0 : 18, top: flat ? 0 : null, bottom: flat ? null : 0, child: RepaintBoundary(child: progress)),
+                Positioned(left: 30, right: 30, bottom: 0, child: RepaintBoundary(child: progress)),
                 // A altura é fixa: letra maior que isso não caberia.
                 Padding(
-                  padding: EdgeInsets.only(left: flat ? 16 : 10, right: 6),
+                  padding: const EdgeInsets.only(left: 7, right: 10),
                   child: ListenableBuilder(listenable: player, builder: (context, _) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.4, child: Builder(builder: (context) => _content(context, color)))),
                 ),
               ],
@@ -247,15 +278,13 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
         animation: _lift,
         builder: (context, child) => Transform.translate(offset: Offset(0, _lift.value), child: child),
         child: DecoratedBox(
-          decoration: flat
-              ? BoxDecoration(color: color)
-              : BoxDecoration(
-                  color: color,
-                  borderRadius: corner,
-                  border: Border.all(color: c.line),
-                  boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 18, offset: Offset(0, 6))],
-                ),
-          child: body,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: corner,
+            border: Border.all(color: c.line),
+            boxShadow: [BoxShadow(color: Color(c.light ? 0x26000000 : 0x66000000), blurRadius: 18, offset: const Offset(0, 6))],
+          ),
+          child: Padding(padding: const EdgeInsets.all(1), child: body),
         ),
       ),
     );
@@ -283,7 +312,7 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
             child: Row(
               key: ValueKey(song.id),
               children: [
-                SizedBox.square(dimension: 44, child: Cover(song)),
+                SizedBox.square(dimension: 44, child: Cover(song, radius: 22)),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -330,8 +359,10 @@ class _ProgressPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = back);
-    canvas.drawRect(Offset.zero & Size(size.width * value, size.height), Paint()..color = front);
+    void line(double width, Color color) =>
+        canvas.drawRRect(RRect.fromRectAndRadius(Offset.zero & Size(width, size.height), Radius.circular(size.height / 2)), Paint()..color = color);
+    line(size.width, back);
+    line(size.width * value, front);
   }
 
   @override

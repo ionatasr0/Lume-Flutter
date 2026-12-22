@@ -52,6 +52,16 @@ class LumePlayer extends ChangeNotifier {
   final heard = ValueNotifier<({int id, Heard file})?>(null);
   bool _listened = false;
 
+  /// Com a letra na tela, o relógio se acerta com o motor mais vezes.
+  /// Conta quantas: na troca, a que sai ainda está lá quando a nova entra.
+  int _watchers = 0;
+  void watch() {
+    _watchers++;
+    _schedulePulse(Duration.zero);
+  }
+
+  void unwatch() => _watchers--;
+
   double _speed = 1;
   int _baseMs = 0;
   final Stopwatch _since = Stopwatch()..start();
@@ -155,7 +165,7 @@ class LumePlayer extends ChangeNotifier {
     // Pausada no meio quando o app abre: os números do arquivo aberto já são dela.
     if (!playing && (_listened || _baseMs == 0)) return;
     _pulse = Timer(wait, () async {
-      var again = const Duration(seconds: 5);
+      var again = Duration(seconds: _watchers > 0 ? 1 : 5);
       try {
         final p = await _commands.invokeMapMethod<String, Object?>('pulse');
         if (p == null) return;
