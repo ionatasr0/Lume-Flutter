@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -48,12 +47,18 @@ class Diary {
   }
 }
 
-/// Mede os quadros desenhados enquanto a lista rola.
+/// Um trecho sendo medido: do quadro [from] ao [to] (nulo enquanto continua).
+class Measure {
+  Measure._(this.name, this.from);
+  final String name;
+  final int from;
+  int? to;
+}
+
+/// Mede os quadros desenhados em cada situação: rolando, abrindo o player, trocando de painel…
 class Smooth {
-  static bool scrolling = false;
-  static int frames = 0;
-  static int late = 0;
-  static double worst = 0;
+  static final _open = <Measure>[];
+  static final _tallies = <String, _Tally>{};
 
   static double get hz {
     final displays = PlatformDispatcher.instance.displays;
@@ -61,28 +66,58 @@ class Smooth {
     return rate > 0 ? rate : 60;
   }
 
+  static int get _frame => PlatformDispatcher.instance.frameData.frameNumber;
+
+  static Measure begin(String name) {
+    final m = Measure._(name, _frame);
+    _open.add(m);
+    return m;
+  }
+
+  static void end(Measure m) => m.to ??= _frame;
+
+  /// Os tempos chegam em lotes, até um segundo depois: por isso cada quadro é achado pelo número.
   static void start() => SchedulerBinding.instance.addTimingsCallback((timings) {
-        if (!scrolling) return;
+        if (_open.isEmpty) return;
         final budget = 1000 / hz;
         for (final t in timings) {
           final build = t.buildDuration.inMicroseconds / 1000;
           final raster = t.rasterDuration.inMicroseconds / 1000;
           final cost = build > raster ? build : raster;
-          frames++;
-          if (cost > budget) late++;
-          if (cost > worst) worst = cost;
+          for (final m in _open) {
+            if (t.frameNumber <= m.from || t.frameNumber > (m.to ?? t.frameNumber)) continue;
+            final tally = _tallies.putIfAbsent(m.name, _Tally.new);
+            tally.frames++;
+            if (cost > budget) tally.late++;
+            if (cost > tally.worst) {
+              tally.worst = cost;
+              tally.worstBuild = build;
+              tally.worstRaster = raster;
+            }
+          }
         }
+        final last = timings.last.frameNumber;
+        _open.removeWhere((m) => m.to != null && m.to! <= last);
       });
 
-  static void reset() {
-    frames = 0;
-    late = 0;
-    worst = 0;
-  }
+  static void reset() => _tallies.clear();
 
-  static String get summary => frames == 0
-      ? 'Role a lista de Faixas pra medir.'
-      : '$frames quadros, $late atrasados (${(late * 100 / frames).toStringAsFixed(1).replaceAll('.', ',')}%), pior ${worst.round()} ms, tela a ${hz.round()} Hz';
+  static String get summary => _tallies.isEmpty
+      ? 'Role as faixas, abra o player e troque de painel pra medir.'
+      : [
+          'Tela a ${hz.round()} Hz',
+          for (final MapEntry(key: name, value: t) in _tallies.entries)
+            '$name: ${t.frames} quadros, ${t.late} atrasados (${(t.late * 100 / t.frames).toStringAsFixed(1).replaceAll('.', ',')}%), '
+                'pior ${t.worst.round()} ms (montar ${t.worstBuild.round()}, desenhar ${t.worstRaster.round()})',
+        ].join('\n');
+}
+
+class _Tally {
+  int frames = 0;
+  int late = 0;
+  double worst = 0;
+  double worstBuild = 0;
+  double worstRaster = 0;
 }
 
 /// Escolhas de teste.

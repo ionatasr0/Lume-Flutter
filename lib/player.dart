@@ -36,6 +36,18 @@ class LumePlayer extends ChangeNotifier {
   String? error;
   Duration duration = Duration.zero;
 
+  /// Só a faixa atual. As listas escutam isto, e não o player inteiro: pausar não refaz linha nenhuma.
+  final nowId = ValueNotifier<int?>(null);
+  final favorites = ValueNotifier<Set<int>>(const {});
+  final output = ValueNotifier<({String kind, String name, bool bitPerfect})>((kind: 'speaker', name: 'Alto-falante', bitPerfect: false));
+
+  /// Quando o timer para a música; nulo se está desligado.
+  final sleepAt = ValueNotifier<DateTime?>(null);
+
+  /// O que o motor contou do arquivo que está tocando, só depois que o som dele começou a sair.
+  final heard = ValueNotifier<({int id, Heard file})?>(null);
+  bool _listened = false;
+
   double _speed = 1;
   int _baseMs = 0;
   final Stopwatch _since = Stopwatch()..start();
@@ -88,6 +100,20 @@ class LumePlayer extends ChangeNotifier {
 
   @visibleForTesting
   void apply(Map<Object?, Object?> s) {
+    // Recados avulsos: saída de som, favoritas e timer não mexem na fila.
+    if (s['output'] case final Map<Object?, Object?> o) {
+      final speaker = o['kind'] == 'speaker';
+      output.value = (kind: o['kind']! as String, name: speaker ? 'Alto-falante' : o['name']! as String, bitPerfect: o['bitPerfect'] == true);
+      return;
+    }
+    if (s['favorites'] case final List<int> ids) {
+      favorites.value = ids.toSet();
+      return;
+    }
+    if (s['sleepAt'] case final int at) {
+      sleepAt.value = at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(at);
+      return;
+    }
     for (final raw in (s['songs'] as List<Object?>?) ?? const []) {
       final song = Song.fromMap(raw as Map<Object?, Object?>);
       _songs.putIfAbsent(song.id, () => song);
@@ -109,18 +135,24 @@ class LumePlayer extends ChangeNotifier {
     final failure = s['error'] as String?;
     if (failure != null && failure != error) Diary.note('ERRO no motor (${current?.song.format}): $failure');
     error = failure;
-    _schedulePulse(const Duration(milliseconds: 600));
+    nowId.value = index >= 0 && index < _ids.length ? _ids[index] : null;
+    if (heard.value?.id != nowId.value) heard.value = null;
+    _schedulePulse(const Duration(milliseconds: 300));
     notifyListeners();
   }
 
   /// Acerta o relógio com o que já saiu no alto-falante e vigia falhas de som.
   void _schedulePulse(Duration wait) {
     _pulse?.cancel();
-    if (!playing) return;
+    // Pausada no meio quando o app abre: os números do arquivo aberto já são dela.
+    if (!playing && (_listened || _baseMs == 0)) return;
     _pulse = Timer(wait, () async {
+      var again = const Duration(seconds: 5);
       try {
         final p = await _commands.invokeMapMethod<String, Object?>('pulse');
-        if (p == null || !playing) return;
+        if (p == null) return;
+        if (!_hear(p)) again = const Duration(milliseconds: 300);
+        if (!playing) return;
         _setPosition(p['positionMs'] as int);
         final underruns = p['underruns'] as int;
         if (underruns > _underruns) Diary.note('Falha de som: a saída ficou vazia (${underruns - _underruns}x)');
@@ -128,8 +160,17 @@ class LumePlayer extends ChangeNotifier {
       } on PlatformException catch (e) {
         Diary.note('ERRO ao ler a posição: ${e.message}');
       }
-      _schedulePulse(const Duration(seconds: 5));
+      _schedulePulse(again);
     });
+  }
+
+  /// Logo depois de pular, o motor ainda guarda os números da faixa anterior. Falso = pergunte de novo.
+  bool _hear(Map<String, Object?> p) {
+    if (heard.value != null) return true;
+    if (p['id'] != nowId.value || p['active'] != true || (p['positionMs'] as int) <= 0) return false;
+    _listened = true;
+    heard.value = (id: nowId.value!, file: (codec: p['codec'] as String, bits: p['bits'] as int, rate: p['rate'] as int));
+    return true;
   }
 
   Future<void> _send(String method, [Map<String, Object?>? args]) async {
@@ -158,6 +199,8 @@ class LumePlayer extends ChangeNotifier {
   Future<void> clearUpcoming() => _send('clearUpcoming');
   Future<void> toggleShuffle() => _send('shuffle');
   Future<void> cycleRepeat() => _send('repeat');
+  Future<void> favorite(Song song) => _send('favorite', {'id': song.id});
+  Future<void> sleep(int? minutes) => _send('sleep', {'minutes': minutes});
   Future<void> toggle() => _send('toggle');
   Future<void> skipToNext() => _send('next');
   Future<void> skipToPrevious() => _send('previous');

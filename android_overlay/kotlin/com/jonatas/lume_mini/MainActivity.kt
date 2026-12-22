@@ -1,30 +1,31 @@
 package com.jonatas.lume_mini
 
 import android.Manifest
-import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.Color
-import android.media.MediaMetadataRetriever
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
-import android.provider.MediaStore
+import com.interbus.ondaplayer.data.HomeSort
 import com.interbus.ondaplayer.data.LibraryRepository
 import com.interbus.ondaplayer.data.LibraryState
 import com.interbus.ondaplayer.data.OndaSettings
+import com.interbus.ondaplayer.data.ThemeChoice
 import com.interbus.ondaplayer.data.UserStore
+import com.interbus.ondaplayer.data.lossless
 import com.interbus.ondaplayer.data.sortKey
 import com.interbus.ondaplayer.playback.OutputRoute
 import com.interbus.ondaplayer.playback.Playback
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.text.Normalizer
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,7 @@ class MainActivity : FlutterActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var bridge: PlayerBridge? = null
     private var pending: MethodChannel.Result? = null
+    private val accents = Regex("\\p{M}+")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         BlackBox.install(applicationContext)
@@ -77,15 +79,15 @@ class MainActivity : FlutterActivity() {
                     val modified = call.argument<Number>("modified")?.toLong() ?: 0L
                     background(result) { artBytes(id, px, modified) }
                 }
-                "color" -> {
+                "backdrop" -> {
                     val id = call.argument<Number>("id")!!.toLong()
-                    background(result) { ArtSource.decode(this, id, 64)?.let(::tint) }
+                    background(result) { Backdrop.of(this, id) }
                 }
-                "details" -> {
-                    val id = call.argument<Number>("id")!!.toLong()
-                    background(result) { details(id) }
+                "look" -> result.success(look())
+                "setLook" -> {
+                    setLook(call)
+                    result.success(null)
                 }
-                "output" -> result.success(output())
                 "report" -> background(result) { BlackBox.report(applicationContext) }
                 "looseScroll" -> result.success(prefs.getBoolean("loose_scroll", false))
                 "setLooseScroll" -> {
@@ -134,8 +136,6 @@ class MainActivity : FlutterActivity() {
         pending = null
     }
 
-    private fun songUri(id: Long): Uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-
     /** A biblioteca do Lume: inclui WMA e APE, que o Android nem sempre reconhece. */
     private fun songs(result: MethodChannel.Result) {
         val before = LibraryRepository.state.value
@@ -147,7 +147,12 @@ class MainActivity : FlutterActivity() {
                     ready.library.tracks.sortedBy { it.title.sortKey() }.map {
                         mapOf(
                             "id" to it.id, "title" to it.title, "artist" to it.artist, "album" to it.album, "albumId" to it.albumId,
-                            "durationMs" to it.durationMs, "format" to it.format, // Trocar a capa muda o tamanho do arquivo: serve para saber que a miniatura guardada ficou velha.
+                            "durationMs" to it.durationMs, "format" to it.format,
+                            // Um .m4a pode ser AAC ou ALAC: até o motor abrir, vale o nome do arquivo.
+                            "m4a" to (it.format == "AAC" && ("mp4" in it.mimeType || "m4a" in it.mimeType)), "lossless" to it.lossless,
+                            "added" to it.dateAdded, "year" to it.year, "folder" to it.folderPath, "folderName" to it.folderName,
+                            "words" to "${it.title} ${it.artist} ${it.album}".fold(),
+                            // Trocar a capa muda o tamanho do arquivo: serve para saber que a miniatura guardada ficou velha.
                             "modified" to (it.dateAdded xor it.sizeBytes), "uri" to it.uri.toString(),
                         )
                     }
@@ -155,6 +160,10 @@ class MainActivity : FlutterActivity() {
             )
         }
     }
+
+    /** Sem acento e em minúsculas, para a busca não refazer isso a cada letra digitada. */
+    private fun String.fold(): String =
+        Normalizer.normalize(lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(accents, "")
 
     override fun onStop() {
         super.onStop()
@@ -170,7 +179,7 @@ class MainActivity : FlutterActivity() {
 
     /** Miniaturas ficam guardadas em disco; arquivo vazio quer dizer "não tem capa". */
     private fun artBytes(id: Long, px: Int, modified: Long): ByteArray? {
-        if (px > 200) return ArtSource.decode(this, id, px)?.let(::jpeg)
+        if (px > 400) return ArtSource.decode(this, id, px)?.let(::jpeg)
         val file = File(File(cacheDir, "capas").apply { mkdirs() }, "m_${id}_${modified}_$px.jpg")
         if (file.exists()) return file.readBytes().takeIf { it.isNotEmpty() }
         val bytes = ArtSource.decode(this, id, px)?.let(::jpeg)
@@ -188,33 +197,21 @@ class MainActivity : FlutterActivity() {
         return out.toByteArray()
     }
 
-    /** Cor média da capa, escurecida, pro fundo do player. */
-    private fun tint(bitmap: Bitmap): Int {
-        val one = Bitmap.createScaledBitmap(bitmap, 1, 1, true)
-        val hsv = FloatArray(3)
-        Color.colorToHSV(one.getPixel(0, 0), hsv)
-        hsv[1] = (hsv[1] * 1.3f).coerceAtMost(0.75f)
-        hsv[2] = hsv[2].coerceAtMost(0.24f)
-        return Color.HSVToColor(hsv)
+    /** As escolhas de aparência ficam no mesmo lugar e com as mesmas chaves do Lume. */
+    private fun look(): Map<String, Any> = OndaSettings.appearance.value.let {
+        mapOf(
+            "theme" to it.theme.key, "accent" to it.accent, "cols" to it.trackCols,
+            "sort" to it.homeSort.key, "desc" to it.homeSortDesc,
+        )
     }
 
-    private fun details(id: Long): Map<String, Any?> {
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(this, songUri(id))
-            var rate: Int? = null
-            var bits: Int? = null
-            if (Build.VERSION.SDK_INT >= 31) {
-                rate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()
-                bits = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull()
-            }
-            val bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()
-            mapOf("rate" to rate, "bits" to bits, "bitrate" to bitrate)
-        } finally {
-            retriever.release()
-        }
+    private fun setLook(call: MethodCall) = OndaSettings.updateAppearance { now ->
+        now.copy(
+            theme = ThemeChoice.entries.first { it.key == call.argument<String>("theme") },
+            accent = call.argument<Number>("accent")!!.toInt(),
+            trackCols = call.argument<Int>("cols")!!,
+            homeSort = HomeSort.fromKey(call.argument<String>("sort")),
+            homeSortDesc = call.argument<Boolean>("desc") == true,
+        )
     }
-
-    private fun output(): Map<String, String> =
-        OutputRoute.route.value.let { mapOf("kind" to it.kind.name.lowercase(), "name" to it.name) }
 }

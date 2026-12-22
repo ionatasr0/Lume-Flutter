@@ -2,14 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'diary.dart';
+import 'dock.dart';
 import 'library.dart';
 import 'player.dart';
 import 'theme.dart';
 import 'widgets.dart';
-
-void openDiagnosis(BuildContext context, LumePlayer player) {
-  Navigator.push(context, MaterialPageRoute<void>(builder: (_) => DiagnosisScreen(player: player)));
-}
 
 class DiagnosisScreen extends StatefulWidget {
   const DiagnosisScreen({super.key, required this.player});
@@ -52,7 +49,7 @@ class _DiagnosisScreenState extends State<DiagnosisScreen> {
   String get _all => [
         'MOTOR LUME\n${_engineText(_engine)}',
         _report.trim(),
-        'ROLAGEM\n${Smooth.summary}, modo ${Lab.looseScroll.value ? 'solto' : 'Android'}',
+        'FLUIDEZ (rolagem ${Lab.looseScroll.value ? 'solta' : 'do Android'})\n${Smooth.summary}',
         'AGORA\n${Diary.lines.join('\n')}',
         if (Diary.before.isNotEmpty) 'ANTES DE FECHAR\n${Diary.before.join('\n')}',
       ].join('\n\n');
@@ -64,61 +61,78 @@ class _DiagnosisScreenState extends State<DiagnosisScreen> {
     _engine = e;
     if (!mounted) return;
     setState(() {});
-    _say('Anotado.');
+    say(context, 'Anotado.');
   }
 
-  void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PageHeader(
+            'Diagnóstico',
+            trailing: TextAction('Copiar', () async {
+              await Clipboard.setData(ClipboardData(text: _all));
+              if (context.mounted) say(context, 'Copiado. É só colar na conversa.');
+            }, color: c.accentOnBg),
+          ),
+          ValueListenableBuilder(
+            valueListenable: Lab.looseScroll,
+            builder: (context, loose, _) => MergeSemantics(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                 child: Row(
                   children: [
-                    Btn(Icons.arrow_back_rounded, 'Voltar', () => Navigator.pop(context)),
-                    const SizedBox(width: 4),
-                    Expanded(child: Text('Diagnóstico', style: inter(22, weight: 800))),
-                    TextButton(
-                      onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: _all));
-                        if (mounted) _say('Copiado. É só colar na conversa.');
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Rolagem solta', style: c.body),
+                          Text('Desliza mais e quica nas pontas. Desligada, imita o Android.', style: c.tiny),
+                        ],
+                      ),
+                    ),
+                    Switch(
+                      value: loose,
+                      activeTrackColor: c.accent,
+                      activeThumbColor: c.accentInk,
+                      inactiveTrackColor: c.surface3,
+                      inactiveThumbColor: c.muted,
+                      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+                      onChanged: (on) {
+                        Lab.looseScroll.value = on;
+                        Smooth.reset();
+                        Library.setLooseScroll(on);
+                        setState(() {});
                       },
-                      child: Text('Copiar', style: inter(14, weight: 600, color: Lume.accent)),
                     ),
                   ],
                 ),
               ),
-              ValueListenableBuilder(
-                valueListenable: Lab.looseScroll,
-                builder: (context, loose, _) => SwitchListTile(
-                  title: Text('Rolagem solta', style: inter(15, weight: 600)),
-                  subtitle: Text('Desliza mais e quica nas pontas. Desligada, imita o Android.', style: inter(12.5, color: Lume.muted)),
-                  value: loose,
-                  onChanged: (on) {
-                    Lab.looseScroll.value = on;
-                    Smooth.reset();
-                    Library.setLooseScroll(on);
-                    setState(() {});
-                  },
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: OutlinedButton(onPressed: _markGlitch, child: const Text('Picotou agora')),
-              ),
-              const Divider(height: 1, color: Lume.line),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(_all, style: inter(12.5, color: Lume.soft, height: 1.5)),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-      );
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+            child: Row(
+              spacing: 8,
+              children: [
+                MainAction('Picotou agora', null, _markGlitch),
+                TextAction('Zerar medição', () => setState(Smooth.reset)),
+              ],
+            ),
+          ),
+          SizedBox(height: 1, child: ColoredBox(color: c.line)),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20, 16, 20, Dock.space(context)),
+              child: Text(_all, style: c.small.copyWith(color: c.soft, height: 1.5)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

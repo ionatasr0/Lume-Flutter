@@ -3,24 +3,46 @@ import 'package:flutter/services.dart';
 
 import 'diary.dart';
 import 'library.dart';
+import 'look.dart';
 import 'player.dart';
+import 'shell.dart';
+import 'song_store.dart';
 import 'theme.dart';
-import 'tracks_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   Diary.open();
   Smooth.start();
-  // Celular de 4 GB: capas decodificadas ocupam no máximo 40 MB.
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 40 << 20;
-  Lab.looseScroll.value = await Library.looseScroll();
-  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-  SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: Lume.bg));
+  // Celular de 4 GB: miniaturas abertas ocupam no máximo 28 MB; as seis imagens do player, uns 12 MB.
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 28 << 20;
+  await (
+    Look.load(),
+    Library.looseScroll().then((on) => Lab.looseScroll.value = on),
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]),
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
+  ).wait;
   final player = LumePlayer()..connect();
-  runApp(MaterialApp(
-    title: 'Lume Mini',
-    debugShowCheckedModeBanner: false,
-    theme: lumeTheme(),
-    home: TracksScreen(player: player),
-  ));
+  runApp(LumeApp(player: player, store: SongStore(player)));
+}
+
+class LumeApp extends StatelessWidget {
+  const LumeApp({super.key, required this.player, required this.store});
+
+  final LumePlayer player;
+  final SongStore store;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'Lume Mini',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          brightness: Brightness.dark,
+          fontFamily: 'Inter',
+          splashFactory: InkRipple.splashFactory,
+          snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+        ),
+        // Trocar tema ou cor refaz só quem usa as cores.
+        builder: (context, child) => ListenableBuilder(listenable: Look.now, builder: (context, _) => Tinted(palette: Look.now.palette, child: child!)),
+        home: Shell(player: player, store: store),
+      );
 }

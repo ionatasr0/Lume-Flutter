@@ -10,6 +10,13 @@ class Song {
     required this.uri,
     this.album = '',
     this.modified = 0,
+    this.m4a = false,
+    this.lossless = false,
+    this.added = 0,
+    this.year = 0,
+    this.folder = '',
+    this.folderName = '',
+    this.words = '',
   });
 
   final int id;
@@ -23,6 +30,19 @@ class Song {
   final String uri;
   final int modified;
 
+  /// Um .m4a pode ser AAC ou ALAC; só o motor sabe qual.
+  final bool m4a;
+  final bool lossless;
+  final int added;
+  final int year;
+  final String folder;
+  final String folderName;
+
+  /// Título, artista e álbum em minúsculas e sem acento, para a busca.
+  final String words;
+
+  String get shownFormat => m4a ? 'M4A' : format;
+
   factory Song.fromMap(Map<Object?, Object?> m) {
     final artist = (m['artist'] as String?) ?? '';
     return Song(
@@ -35,6 +55,13 @@ class Song {
       format: (m['format'] as String?) ?? '',
       uri: m['uri'] as String,
       modified: (m['modified'] as num?)?.toInt() ?? 0,
+      m4a: m['m4a'] == true,
+      lossless: m['lossless'] == true,
+      added: (m['added'] as num?)?.toInt() ?? 0,
+      year: (m['year'] as num?)?.toInt() ?? 0,
+      folder: (m['folder'] as String?) ?? '',
+      folderName: (m['folderName'] as String?) ?? '',
+      words: (m['words'] as String?) ?? '',
     );
   }
 }
@@ -47,18 +74,61 @@ String clock(Duration d) {
   return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$ss' : '$m:$ss';
 }
 
-/// "16 bits, 44,1 kHz" ou "320 kbps", conforme o que o Android souber dizer.
-String fileNumbers({int? rate, int? bits, int? bitrate, required String format}) {
-  final lossless = const {'FLAC', 'WAV', 'APE'}.contains(format);
-  final parts = <String>[];
-  if (lossless && bits != null && bits > 0) parts.add('$bits bits');
-  if (lossless && rate != null && rate > 0) {
-    final khz = rate / 1000;
-    final text = rate % 1000 == 0 ? khz.toStringAsFixed(0) : khz.toStringAsFixed(1);
-    parts.add('${text.replaceAll('.', ',')} kHz');
+/// O que o motor contou do arquivo que está aberto.
+typedef Heard = ({String codec, int bits, int rate});
+
+/// O arquivo numa frase: "FLAC, 16 bits, 44,1 kHz". Só diz o que se sabe: sem [heard] (o motor
+/// ainda não abriu a faixa) não há números.
+String fileLine(Song song, Heard? heard) {
+  if (heard == null || heard.rate <= 0) {
+    final label = song.shownFormat.isEmpty ? 'Áudio' : song.shownFormat;
+    if (song.m4a) return label;
+    if (song.lossless) return '$label, sem perdas';
+    return const {'MP3', 'AAC', 'OGG', 'WMA', 'OPUS'}.contains(song.format) ? '$label, com compressão' : label;
   }
-  if (parts.isEmpty && bitrate != null && bitrate > 0) {
-    parts.add('${(bitrate / 1000).round()} kbps');
-  }
-  return parts.join(', ');
+  final (:codec, :bits, :rate) = heard;
+  final lossless = switch (codec) {
+    'FLAC' || 'ALAC' || 'APE' || 'WMA Lossless' || 'WAV float' => true,
+    // WAV de 8 bits pode ser de telefonia, comprimido: o motor não diz qual é.
+    'WAV' => bits > 8 ? true : null,
+    _ => false,
+  };
+  // No Opus (sempre 48 kHz) e no HE-AAC (o motor abre só a metade) a taxa não é a do arquivo.
+  final rateKnown = codec != 'Opus' && codec != 'HE-AAC' && !(codec == 'AAC' && rate <= 24000);
+  final label = switch (codec) {
+    'WAV float' => 'WAV',
+    'Vorbis' => 'OGG',
+    _ when codec.startsWith('MP3') => 'MP3',
+    _ when codec.startsWith('WMA v') => 'WMA',
+    _ => codec,
+  };
+  final numbers = [if (lossless != false && bits > 0) '$bits bits', if (rateKnown) khz(rate)];
+  return [label, if (numbers.isNotEmpty) ...numbers else if (lossless != null) lossless ? 'sem perdas' : 'com compressão'].join(', ');
 }
+
+/// "44,1 kHz".
+String khz(int rate) {
+  var text = (rate / 1000).toStringAsFixed(3);
+  text = text.replaceFirst(RegExp(r'\.?0+$'), '');
+  return '${text.replaceAll('.', ',')} kHz';
+}
+
+const _brands = {'huawei', 'samsung', 'xiaomi', 'redmi', 'sony', 'motorola', 'philips', 'edifier', 'soundcore', 'lenovo', 'realme', 'oppo', 'baseus'};
+
+/// Nome curto do fone para a linha do player: sem a marca, quando passa de 18 letras.
+String shortOutput(String name) {
+  final space = name.indexOf(' ');
+  if (name.length <= 18 || space < 0) return name;
+  final rest = name.substring(space + 1).trim();
+  return _brands.contains(name.substring(0, space).toLowerCase()) && rest.length >= 4 ? rest : name;
+}
+
+String plural(int n, String one, String many) => '$n ${n == 1 ? one : many}';
+
+const _plain = {
+  'á': 'a', 'à': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'å': 'a', 'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e', 'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i',
+  'ó': 'o', 'ò': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o', 'ú': 'u', 'ù': 'u', 'û': 'u', 'ü': 'u', 'ç': 'c', 'ñ': 'n', 'ý': 'y', 'ÿ': 'y',
+};
+
+/// O texto digitado do mesmo jeito que [Song.words]: minúsculo e sem acento.
+String fold(String text) => text.toLowerCase().split('').map((c) => _plain[c] ?? c).join().replaceAll(RegExp('[\u0300-\u036f]'), '');

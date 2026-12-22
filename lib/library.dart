@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:flutter/services.dart';
 
+import 'diary.dart';
 import 'song.dart';
 
 /// Fala com o lado Kotlin. As capas ficam guardadas pra não carregar de novo ao rolar.
@@ -15,18 +16,37 @@ class Library {
     return raw.map(Song.fromMap).toList();
   }
 
-  /// Miniaturas prontas, pra aparecer na hora ao rolar de volta.
-  static final _small = LinkedHashMap<int, Uint8List?>();
+  static Future<Map<String, Object?>> look() async =>
+      await _channel.invokeMapMethod<String, Object?>('look').catchError((Object _) => null) ?? const {};
+
+  static Future<void> saveLook(Map<String, Object?> look) =>
+      _channel.invokeMethod<void>('setLook', look).catchError((Object e) => Diary.note('ERRO ao guardar os ajustes: $e'));
+
+  /// Lado das miniaturas em pixels: nas linhas e nas grades.
+  static const line = 132;
+  static const tile = 320;
+
+  /// Miniaturas prontas (o arquivo JPEG, não a imagem aberta), pra aparecer na hora ao rolar de volta.
+  static final _small = LinkedHashMap<(int, int), Uint8List?>();
+  static int _smallBytes = 0;
+  static const _smallLimit = 8 << 20;
   static final _waiting = <_ArtRequest>[];
   static int _running = 0;
 
-  static bool hasSmall(Song song) => _small.containsKey(song.id);
-  static Uint8List? small(Song song) => _small[song.id];
+  static bool hasSmall(Song song, int px) => _small.containsKey((song.id, px));
+
+  static Uint8List? small(Song song, int px) {
+    final key = (song.id, px);
+    if (!_small.containsKey(key)) return null;
+    // Volta para o fim da fila: a mais velha sem uso é a que sai primeiro.
+    final bytes = _small.remove(key);
+    return _small[key] = bytes;
+  }
 
   /// Pede uma miniatura. As pedidas por último (as que estão na tela) passam na frente,
   /// e quem já saiu da tela desiste com [ArtTicket.cancel].
-  static ArtTicket askSmall(Song song, void Function(Uint8List?) done) {
-    final request = _ArtRequest(song, done);
+  static ArtTicket askSmall(Song song, int px, void Function(Uint8List?) done) {
+    final request = _ArtRequest(song, px, done);
     _waiting.add(request);
     _pump();
     return request;
@@ -37,38 +57,32 @@ class Library {
       final r = _waiting.removeLast();
       if (r.cancelled) continue;
       _running++;
-      _fetch(r.song, 132).then((bytes) {
+      art(r.song, r.px).then((bytes) {
         _running--;
-        _small[r.song.id] = bytes;
-        if (_small.length > 500) _small.remove(_small.keys.first);
+        _keep((r.song.id, r.px), bytes);
         if (!r.cancelled) r.done(bytes);
         _pump();
       });
     }
   }
 
-  static Future<Uint8List?> _fetch(Song song, int px) => _channel
+  static void _keep((int, int) key, Uint8List? bytes) {
+    _smallBytes += (bytes?.length ?? 0) - (_small.remove(key)?.length ?? 0);
+    _small[key] = bytes;
+    while (_smallBytes > _smallLimit || _small.length > 3000) {
+      _smallBytes -= _small.remove(_small.keys.first)?.length ?? 0;
+    }
+  }
+
+  static Future<Uint8List?> art(Song song, int px) => _channel
       .invokeMethod<Uint8List>('art', {'id': song.id, 'px': px, 'modified': song.modified})
       .catchError((Object _) => null);
 
-  /// Capa grande (player e notificação): só as três últimas ficam guardadas.
-  static final _large = LinkedHashMap<int, Future<Uint8List?>>();
-
-  static Future<Uint8List?> large(Song song) {
-    final future = _large.remove(song.id) ?? _fetch(song, 800);
-    _large[song.id] = future;
-    if (_large.length > 3) _large.remove(_large.keys.first);
-    return future;
+  /// A capa já desfocada, bem pequena, e a cor média dela atrás da barra de cima.
+  static Future<({Uint8List png, int tone})?> backdrop(Song song) async {
+    final raw = await _channel.invokeMapMethod<String, Object?>('backdrop', {'id': song.id}).catchError((Object _) => null);
+    return raw == null ? null : (png: raw['png']! as Uint8List, tone: raw['tone']! as int);
   }
-
-  static Future<int?> color(Song song) =>
-      _channel.invokeMethod<int>('color', {'id': song.id}).catchError((Object _) => null);
-
-  static Future<Map<String, Object?>> details(Song song) async =>
-      await _channel.invokeMapMethod<String, Object?>('details', {'id': song.id}) ?? const {};
-
-  static Future<Map<String, String>> output() async =>
-      await _channel.invokeMapMethod<String, String>('output') ?? const {};
 
   static Future<bool> looseScroll() async =>
       await _channel.invokeMethod<bool>('looseScroll').catchError((Object _) => false) ?? false;
@@ -83,9 +97,10 @@ abstract interface class ArtTicket {
 }
 
 class _ArtRequest implements ArtTicket {
-  _ArtRequest(this.song, this.done);
+  _ArtRequest(this.song, this.px, this.done);
 
   final Song song;
+  final int px;
   final void Function(Uint8List?) done;
   bool cancelled = false;
 

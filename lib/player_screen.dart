@@ -1,268 +1,512 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
-import 'library.dart';
+import 'art.dart';
+import 'diary.dart';
+import 'icons.dart';
+import 'menu.dart';
+import 'motion.dart';
 import 'player.dart';
-import 'queue_screen.dart';
+import 'slide.dart';
 import 'song.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-void openPlayer(BuildContext context, LumePlayer player) {
-  Navigator.push(
-    context,
-    PageRouteBuilder<void>(
-      transitionDuration: const Duration(milliseconds: 320),
-      reverseTransitionDuration: const Duration(milliseconds: 260),
-      pageBuilder: (_, _, _) => PlayerScreen(player: player),
-      transitionsBuilder: (_, animation, _, child) => SlideTransition(
-        position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
-        child: child,
-      ),
-    ),
-  );
+const _warm = Color(0xD1FFF0E1);
+const _warmSoft = Color(0xB8FFF0E1);
+Color _on(double alpha) => Colors.white.withValues(alpha: alpha);
+
+enum _Pane {
+  player('Player'),
+  letras('Letras'),
+  labs('Labs');
+
+  const _Pane(this.label);
+  final String label;
+
+  Glyph get glyph => switch (this) { player => Glyphs.disc, letras => Glyphs.lyrics, labs => Glyphs.flask };
 }
 
-class PlayerScreen extends StatelessWidget {
-  const PlayerScreen({super.key, required this.player});
+/// O player: a capa logo abaixo da barra de cima, dissolvida num fundo feito dela mesma, desfocado.
+class PlayerScreen extends StatefulWidget {
+  const PlayerScreen({super.key, required this.player, required this.slide, required this.openQueue});
 
   final LumePlayer player;
+  final Slide slide;
+  final VoidCallback openQueue;
+
+  /// Onde a capa começa: colada na barra de cima.
+  static double coverTop(BuildContext context) => MediaQuery.viewPaddingOf(context).top + 40;
+
+  /// Até um pouco mais da metade da tela, sem passar de quadrada.
+  static Size coverSize(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final bottom = max(min(screen.height * 0.58, screen.height - 400), 220.0);
+    return Size(screen.width, min(max(bottom - coverTop(context), 140), screen.width));
+  }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: player,
-        builder: (context, _) {
-          final entry = player.current;
-          if (entry == null) return const Scaffold();
-          return Scaffold(body: _Body(player: player, song: entry.song));
-        },
+  State<PlayerScreen> createState() => _PlayerScreenState();
+}
+
+class _PlayerScreenState extends State<PlayerScreen> {
+  _Pane _pane = _Pane.player;
+  int _way = 1;
+  Color _veil = Colors.black;
+
+  void _show(_Pane pane) {
+    if (pane == _pane) return;
+    final measure = Smooth.begin('Trocar de painel no player');
+    Timer(const Duration(milliseconds: 360), () => Smooth.end(measure));
+    setState(() {
+      _way = pane.index > _pane.index ? 1 : -1;
+      _pane = pane;
+    });
+  }
+
+  /// O fundo atrás da barra de cima, escurecido até o texto branco ter leitura folgada.
+  static Color _veilOf(Color? tone) {
+    if (tone == null) return Colors.black;
+    final tinted = Color.alphaBlend(const Color(0xFF1E211E).withValues(alpha: 0.4), tone);
+    final lum = tinted.computeLuminance();
+    if (lum <= 0.05) return tinted;
+    double darker(double v) {
+      final linear = (v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)) * 0.05 / lum;
+      return linear <= 0.0031308 ? linear * 12.92 : 1.055 * pow(linear, 1 / 2.4) - 0.055;
+    }
+
+    return Color.from(alpha: 1, red: darker(tinted.r), green: darker(tinted.g), blue: darker(tinted.b));
+  }
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Colors.black,
+        child: ListenableBuilder(
+          listenable: widget.player,
+          builder: (context, _) {
+            final entry = widget.player.current;
+            return entry == null ? const SizedBox.expand() : _screen(context, entry.song);
+          },
+        ),
       );
-}
 
-class _Body extends StatefulWidget {
-  const _Body({required this.player, required this.song});
-
-  final LumePlayer player;
-  final Song song;
-
-  @override
-  State<_Body> createState() => _BodyState();
-}
-
-class _BodyState extends State<_Body> {
-  Color _tint = Lume.bg;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadTint();
-  }
-
-  @override
-  void didUpdateWidget(_Body old) {
-    super.didUpdateWidget(old);
-    if (old.song.id != widget.song.id) _loadTint();
-  }
-
-  Future<void> _loadTint() async {
-    final id = widget.song.id;
-    final color = await Library.color(widget.song);
-    if (mounted && id == widget.song.id) setState(() => _tint = color == null ? Lume.bg : Color(color));
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _screen(BuildContext context, Song song) {
+    final padding = MediaQuery.viewPaddingOf(context);
     final player = widget.player;
-    final song = widget.song;
-    final next = player.upcoming.isEmpty ? null : player.upcoming.first.song;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 500),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0, 0.52, 1], colors: [Lume.bg, _tint, Lume.bg]),
-      ),
-      child: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Row(
-                children: [
-                  SizedBox(width: 92, child: Align(alignment: Alignment.centerLeft, child: Btn(Icons.keyboard_arrow_down_rounded, 'Fechar player', () => Navigator.pop(context), iconSize: 28))),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Text('Tocando de', style: inter(12, color: Lume.muted)),
-                        Text(player.origin.isEmpty ? 'Fila' : player.origin, maxLines: 1, overflow: TextOverflow.ellipsis, style: inter(14, weight: 600)),
-                      ],
-                    ),
+    final clock = widget.slide.clock;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ClipRect(
+                child: Transform.scale(
+                  scale: 1.35,
+                  child: ArtFader(
+                    song: song,
+                    load: Artwork.backdrop,
+                    duration: const Duration(milliseconds: 600),
+                    solid: true,
+                    onShown: (baked) => setState(() => _veil = _veilOf(baked.tone)),
                   ),
-                  SizedBox(
-                    width: 92,
-                    height: 44,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => openQueue(context, player),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          if (next != null) Cover(next, size: 32, radius: 6) else const Icon(Icons.queue_music_rounded, size: 22),
-                          const SizedBox(width: 8),
-                          Text('Fila', style: inter(14, weight: 600)),
-                          const SizedBox(width: 6),
-                        ],
+                ),
+              ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x611E211E), Color(0x99000000), Color(0xED000000)],
+                  ),
+                ),
+              ),
+              Align(
+                alignment: Alignment.topCenter,
+                child: TweenAnimationBuilder(
+                  tween: ColorTween(end: _veil),
+                  duration: const Duration(milliseconds: 420),
+                  builder: (context, color, _) => Container(
+                    height: padding.top + 130,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: const [0, 0.5, 0.78, 1],
+                        colors: [for (final a in const [1.0, 0.9, 0.4, 0.0]) color!.withValues(alpha: a)],
                       ),
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
-            // A capa começa abaixo da barra e só esmaece nas bordas: nada de véu no rosto de ninguém.
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  final side = box.biggest.shortestSide;
-                  return Center(
-                    child: ShaderMask(
-                      blendMode: BlendMode.dstIn,
-                      shaderCallback: (rect) => const LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: [0, 0.07, 0.72, 1],
-                        colors: [Colors.transparent, Colors.black, Colors.black, Colors.transparent],
-                      ).createShader(rect),
-                      child: Cover(song, size: side, radius: 0, large: true),
-                    ),
-                  );
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: inter(23, weight: 800, height: 1.3).copyWith(letterSpacing: -0.4)),
-                  Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: inter(15, color: Lume.soft, height: 1.45)),
-                  if (player.error != null) Text(player.error!, style: inter(13, color: const Color(0xFFFFB4AB))),
-                  const SizedBox(height: 12),
-                  SoundLine(player: player, song: song),
-                  const SizedBox(height: 8),
-                  SeekBar(player: player, song: song),
-                  const SizedBox(height: 4),
-                  _controls(player),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
+        DragDown(
+          slide: widget.slide,
+          child: Column(
+            children: [
+              // Só a parte de cima troca de painel: a barra de tempo e os botões ficam no lugar.
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 340),
+                  switchInCurve: Curves.linear,
+                  layoutBuilder: (now, before) => Stack(fit: StackFit.expand, children: [...before, ?now]),
+                  transitionBuilder: (child, animation) {
+                    final mine = child.key == ValueKey(_pane);
+                    final side = (mine ? _way : -_way) / 9;
+                    return FadeTransition(
+                      opacity: CurvedAnimation(parent: animation, curve: mine ? const Interval(0.18, 1, curve: Curves.fastOutSlowIn) : const Interval(0.5, 1)),
+                      child: SlideTransition(
+                        position: CurvedAnimation(parent: animation, curve: Curves.fastOutSlowIn, reverseCurve: Curves.fastOutSlowIn.flipped)
+                            .drive(Tween(begin: Offset(side, 0), end: Offset.zero)),
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: KeyedSubtree(
+                    key: ValueKey(_pane),
+                    child: _pane == _Pane.player ? _coverPane(context, song) : _smallPane(context, song),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(24, 0, 24, padding.bottom),
+                child: Column(
+                  children: [
+                    Enter(clock: clock, index: 1, distance: 30, child: Transport(player: player, song: song)),
+                    const SizedBox(height: 14),
+                    Enter(clock: clock, index: 3, distance: 30, child: _PaneBar(pane: _pane, onPick: _show)),
+                    const SizedBox(height: 14),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Align(alignment: Alignment.topCenter, child: _topBar(context, song)),
+      ],
+    );
+  }
+
+  Widget _coverPane(BuildContext context, Song song) => Column(
+        children: [
+          SizedBox(height: PlayerScreen.coverTop(context)),
+          SizedBox.fromSize(
+            size: PlayerScreen.coverSize(context),
+            child: RepaintBoundary(child: ArtFader(song: song, load: Artwork.cover, duration: const Duration(milliseconds: 420))),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Center(child: Enter(clock: widget.slide.clock, distance: 30, child: _titleBlock(context, song))),
+            ),
+          ),
+        ],
+      );
+
+  /// Cabeçalho pequeno de Letras e Labs.
+  Widget _smallPane(BuildContext context, Song song) {
+    final c = context.c;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(24, MediaQuery.viewPaddingOf(context).top + 60, 24, 0),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              SizedBox.square(dimension: 48, child: Cover(song, radius: 12)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Marquee(song.title, style: c.cardTitle),
+                    Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: c.small.copyWith(color: _warm)),
+                  ],
+                ),
+              ),
+              _titleButtons(context, song),
+            ],
+          ),
+          Expanded(
+            child: Center(
+              child: Text(
+                _pane == _Pane.letras ? 'As letras chegam na etapa 4.' : 'Equalizador, slowed e nightcore chegam na etapa 5.',
+                textAlign: TextAlign.center,
+                style: c.small.copyWith(color: _warm),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _controls(LumePlayer player) => Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget _titleBlock(BuildContext context, Song song) {
+    final c = context.c;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 320),
+                reverseDuration: const Duration(milliseconds: 180),
+                layoutBuilder: (now, before) => Stack(alignment: Alignment.centerLeft, children: [...before, ?now]),
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: CurvedAnimation(parent: animation, curve: Curves.fastOutSlowIn)
+                        .drive(Tween(begin: Offset(child.key == ValueKey(song.id) ? 1 / 8 : -1 / 8, 0), end: Offset.zero)),
+                    child: child,
+                  ),
+                ),
+                child: Column(
+                  key: ValueKey(song.id),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FitTitle(song.title, style: c.title.copyWith(fontSize: 29.9, letterSpacing: -0.02 * 29.9)),
+                    const SizedBox(height: 6),
+                    Text(song.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: c.body.weight(400).copyWith(color: _warm)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            _titleButtons(context, song),
+          ],
+        ),
+        if (widget.player.error != null)
+          Padding(padding: const EdgeInsets.only(top: 6), child: Text(widget.player.error!, maxLines: 2, overflow: TextOverflow.ellipsis, style: c.small.copyWith(color: const Color(0xFFFFB4AB)))),
+      ],
+    );
+  }
+
+  /// Coração e ⋯: o desenho deles encosta na margem do texto, como o resto da tela.
+  Widget _titleButtons(BuildContext context, Song song) => Transform.translate(
+        offset: const Offset(10, 0),
+        child: Row(
+          children: [
+            ValueListenableBuilder(
+              valueListenable: widget.player.favorites,
+              builder: (context, favorites, _) {
+                final liked = favorites.contains(song.id);
+                return Btn(
+                  liked ? Glyphs.heartFilled : Glyphs.heart,
+                  liked ? 'Remover das favoritas' : 'Favoritar',
+                  () => widget.player.favorite(song),
+                  size: 48,
+                  iconSize: 24,
+                  color: liked ? context.c.accent : null,
+                );
+              },
+            ),
+            Builder(builder: (context) => Btn(Glyphs.more, 'Mais opções', () => _more(context), size: 48, iconSize: 22)),
+          ],
+        ),
+      );
+
+  void _more(BuildContext anchor) => showLumeMenu(anchor, (context) => _TimerMenu(player: widget.player));
+
+  Widget _topBar(BuildContext context, Song song) {
+    final c = context.c;
+    final player = widget.player;
+    // No "repetir uma", a próxima é ela mesma.
+    final next = player.loop == Loop.one ? song : player.upcoming.firstOrNull?.song;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14, MediaQuery.viewPaddingOf(context).top + 8, 14, 8),
+      child: Row(
         children: [
-          Btn(Icons.shuffle_rounded, player.shuffled ? 'Aleatório, ligado' : 'Aleatório, desligado', player.toggleShuffle, color: player.shuffled ? Lume.accent : Lume.soft),
-          Btn(Icons.skip_previous_rounded, 'Anterior', player.skipToPrevious, size: 56, iconSize: 36),
-          Semantics(
-            button: true,
-            label: player.playing ? 'Pausar' : 'Tocar',
-            child: Material(
-              color: Lume.text,
-              shape: const CircleBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: player.toggle,
-                child: SizedBox.square(dimension: 76, child: Icon(player.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Lume.bg, size: 40)),
+          SizedBox(
+            width: 92,
+            child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: Btn(Glyphs.chevronDown, 'Fechar player', widget.slide.close, iconSize: 22)),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Tocando de', maxLines: 1, style: c.tiny.copyWith(color: _on(0.85))),
+                  Text(player.origin.isEmpty ? song.album : player.origin, maxLines: 1, overflow: TextOverflow.ellipsis, style: c.button),
+                ],
               ),
             ),
           ),
-          Btn(Icons.skip_next_rounded, 'Próxima', player.skipToNext, size: 56, iconSize: 36),
-          Btn(
-            player.loop == Loop.one ? Icons.repeat_one_rounded : Icons.repeat_rounded,
-            player.loop == Loop.off ? 'Repetir, desligado' : 'Repetir, ligado',
-            player.cycleRepeat,
-            color: player.loop == Loop.off ? Lume.soft : Lume.accent,
+          SizedBox(
+            width: 92,
+            child: Align(
+              alignment: Alignment.centerRight,
+              heightFactor: 1,
+              child: Tap(
+                onTap: widget.openQueue,
+                label: 'Abrir a fila',
+                child: SizedBox(
+                  height: 44,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (next == null) Drawn(Glyphs.queue, size: 22, color: c.text) else SizedBox.square(dimension: 32, child: Cover(next)),
+                        const SizedBox(width: 8),
+                        Flexible(child: Text('Fila', maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: c.button)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Timer para dormir, dentro do menu ⋯.
+class _TimerMenu extends StatefulWidget {
+  const _TimerMenu({required this.player});
+
+  final LumePlayer player;
+
+  @override
+  State<_TimerMenu> createState() => _TimerMenuState();
+}
+
+class _TimerMenuState extends State<_TimerMenu> {
+  static const _minutes = [15, 30, 45, 60, 90];
+  bool _open = false;
+
+  void _set(int? minutes) {
+    widget.player.sleep(minutes);
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: widget.player.sleepAt,
+        builder: (context, at, _) {
+          final left = at?.difference(DateTime.now()).inMinutes;
+          final labels = [for (final m in _minutes) '$m', if (at != null) 'Desligar'];
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              MenuItem(
+                'Timer para dormir',
+                Glyphs.timer,
+                () => setState(() => _open = !_open),
+                trailing: left == null ? 'Desligado' : '${left + 1} min',
+                open: _open,
+              ),
+              if (_open) ...[
+                const MenuLabel('Parar daqui a quantos minutos'),
+                for (var row = 0; row < labels.length; row += 3)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: MenuSegments(labels.sublist(row, min(row + 3, labels.length)), -1, (i) => _set(row + i < _minutes.length ? _minutes[row + i] : null)),
+                  ),
+              ],
+            ],
+          );
+        },
       );
 }
 
-/// Fone de um lado, arquivo do outro, sempre os dois juntos.
-class SoundLine extends StatefulWidget {
+/// Por onde o som sai e qual é o arquivo, numa linha só.
+class SoundLine extends StatelessWidget {
   const SoundLine({super.key, required this.player, required this.song});
 
   final LumePlayer player;
   final Song song;
 
   @override
-  State<SoundLine> createState() => _SoundLineState();
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final style = c.tiny.weight(500).copyWith(color: _warm);
+    return SizedBox(
+      height: 44,
+      child: ListenableBuilder(
+        listenable: Listenable.merge([player.output, player.heard]),
+        builder: (context, _) {
+          final (:kind, :name, :bitPerfect) = player.output.value;
+          final heard = player.heard.value;
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Drawn(kind == 'speaker' ? Glyphs.speaker : Glyphs.headphones, size: 16, color: _warm),
+                const SizedBox(width: 7),
+                Flexible(child: Text(shortOutput(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
+                Container(margin: const EdgeInsets.symmetric(horizontal: 12), width: 1, height: 12, color: _on(0.3)),
+                Drawn(Glyphs.file, size: 16, color: bitPerfect ? c.accent : _warm),
+                const SizedBox(width: 7),
+                if (bitPerfect) Padding(padding: const EdgeInsets.only(right: 7), child: Text('Bit perfect', style: style.copyWith(color: c.accent))),
+                Text(fileLine(song, heard?.id == song.id ? heard!.file : null), maxLines: 1, style: style),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
-class _SoundLineState extends State<SoundLine> with WidgetsBindingObserver {
-  String _output = '';
-  String _numbers = '';
-  bool _speaker = false;
+/// Linha do som, barra de tempo e os cinco botões.
+class Transport extends StatelessWidget {
+  const Transport({super.key, required this.player, required this.song});
+
+  final LumePlayer player;
+  final Song song;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _refresh();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
-  }
-
-  @override
-  void didUpdateWidget(SoundLine old) {
-    super.didUpdateWidget(old);
-    // Só quando troca a música: abrir o arquivo à toa disputa o cartão com o som.
-    if (old.song.id != widget.song.id) _refresh();
-  }
-
-  Future<void> _refresh() async {
-    final song = widget.song;
-    final output = await Library.output();
-    final details = await Library.details(song).catchError((Object _) => <String, Object?>{});
-    if (!mounted || song.id != widget.song.id) return;
-    final numbers = fileNumbers(
-      rate: (details['rate'] as num?)?.toInt(),
-      bits: (details['bits'] as num?)?.toInt(),
-      bitrate: (details['bitrate'] as num?)?.toInt(),
-      format: song.format,
-    );
-    setState(() {
-      _output = output['name'] ?? '';
-      _speaker = output['kind'] == 'speaker';
-      _numbers = numbers;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => Container(
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(12)),
-        child: Row(
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Column(
+      children: [
+        const SizedBox(height: 4),
+        SoundLine(player: player, song: song),
+        SeekBar(player: player, song: song),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Icon(_speaker ? Icons.speaker_rounded : Icons.headphones_rounded, size: 16, color: Lume.accent),
-            const SizedBox(width: 8),
-            Expanded(child: Text(_output, maxLines: 1, overflow: TextOverflow.ellipsis, style: inter(12.5, weight: 600))),
-            const SizedBox(width: 12),
-            Text('${widget.song.format} $_numbers'.trim(), style: inter(12, color: Lume.soft)),
+            Btn(Glyphs.shuffle, player.shuffled ? 'Aleatório, ligado' : 'Aleatório, desligado', player.toggleShuffle, size: 48, iconSize: 22, color: player.shuffled ? c.accent : _warm),
+            Btn(Glyphs.previous, 'Anterior', player.skipToPrevious, size: 56, iconSize: 30),
+            Btn(
+              player.playing ? Glyphs.pause : Glyphs.play,
+              player.playing ? 'Pausar' : 'Tocar',
+              player.toggle,
+              size: 80,
+              iconSize: 30,
+              bg: c.text,
+              color: const Color(0xFF140D0A),
+              round: true,
+            ),
+            Btn(Glyphs.next, 'Próxima', player.skipToNext, size: 56, iconSize: 30),
+            Btn(
+              player.loop == Loop.one ? Glyphs.repeatOne : Glyphs.repeat,
+              switch (player.loop) { Loop.off => 'Repetir, desligado', Loop.one => 'Repetir uma', Loop.all => 'Repetir todas' },
+              player.cycleRepeat,
+              size: 48,
+              iconSize: 22,
+              color: player.loop == Loop.off ? _warm : c.accent,
+            ),
           ],
         ),
-      );
+      ],
+    );
+  }
 }
 
+/// Um fio até onde a música tocou e uma bolinha que cresce enquanto o dedo arrasta.
 class SeekBar extends StatefulWidget {
   const SeekBar({super.key, required this.player, required this.song});
 
@@ -273,50 +517,160 @@ class SeekBar extends StatefulWidget {
   State<SeekBar> createState() => _SeekBarState();
 }
 
-class _SeekBarState extends State<SeekBar> {
-  double? _drag;
+class _SeekBarState extends State<SeekBar> with SingleTickerProviderStateMixin {
+  late final _grow = AnimationController(vsync: this, duration: const Duration(milliseconds: 160));
+  double? _at;
 
   @override
-  Widget build(BuildContext context) => PositionBuilder(
+  void didUpdateWidget(SeekBar old) {
+    super.didUpdateWidget(old);
+    // A música trocou com o dedo na barra: soltar não pode pular na outra.
+    if (old.song.id != widget.song.id) _drop();
+  }
+
+  @override
+  void dispose() {
+    _grow.dispose();
+    super.dispose();
+  }
+
+  void _drop() {
+    _at = null;
+    _grow.reverse();
+  }
+
+  void _move(Offset local, double width) => setState(() => _at = (local.dx / width).clamp(0.0, 1.0));
+
+  void _commit() {
+    final at = _at;
+    if (at == null) return;
+    widget.player.seek(widget.player.duration * at);
+    setState(_drop);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final numbers = c.numbers.copyWith(color: _warmSoft);
+    return LayoutBuilder(
+      builder: (context, box) => PositionBuilder(
         player: widget.player,
+        every: const Duration(milliseconds: 250),
         builder: (context, now) {
-          final total = widget.player.duration.inMilliseconds.toDouble().clamp(1.0, double.infinity);
-          final at = (_drag ?? now.inMilliseconds.toDouble()).clamp(0.0, total);
-          final position = Duration(milliseconds: at.round());
+          final total = widget.player.duration;
+          final value = _at ?? (total > Duration.zero ? (now.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0) : 0.0);
+          final shown = total * value;
+          const step = Duration(seconds: 10);
+          final later = shown + step < total ? shown + step : total;
+          final sooner = shown > step ? shown - step : Duration.zero;
           return Column(
             children: [
-              SliderTheme(
-                data: SliderThemeData(
-                  trackHeight: 4,
-                  thumbColor: Lume.text,
-                  activeTrackColor: Lume.accent,
-                  inactiveTrackColor: Colors.white.withValues(alpha: 0.22),
-                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
-                  trackShape: const RectangularSliderTrackShape(),
-                ),
-                child: SizedBox(
-                  height: 36,
-                  child: Slider(
-                    value: at,
-                    max: total,
-                    padding: EdgeInsets.zero,
-                    onChanged: (v) => setState(() => _drag = v),
-                    onChangeEnd: (v) async {
-                      await widget.player.seek(Duration(milliseconds: v.round()));
-                      if (mounted) setState(() => _drag = null);
-                    },
+              Semantics(
+                slider: true,
+                label: 'Posição da música',
+                value: '${clock(shown)} de ${clock(total)}',
+                increasedValue: clock(later),
+                decreasedValue: clock(sooner),
+                onIncrease: () => widget.player.seek(later),
+                onDecrease: () => widget.player.seek(sooner),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (d) {
+                    _move(d.localPosition, box.maxWidth);
+                    _commit();
+                  },
+                  onHorizontalDragStart: (d) {
+                    _grow.forward();
+                    _move(d.localPosition, box.maxWidth);
+                  },
+                  onHorizontalDragUpdate: (d) => _move(d.localPosition, box.maxWidth),
+                  onHorizontalDragEnd: (_) => _commit(),
+                  onHorizontalDragCancel: _commit,
+                  child: RepaintBoundary(
+                    child: CustomPaint(size: Size(box.maxWidth, 36), painter: _SeekPainter(value, _grow, c.accent, c.text)),
                   ),
                 ),
               ),
+              const SizedBox(height: 4),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(clock(position), style: inter(12.5, weight: 500, color: Lume.soft)),
-                  Text('−${clock(Duration(milliseconds: total.round()) - position)}', style: inter(12.5, weight: 500, color: Lume.soft)),
-                ],
+                children: [Text(clock(shown), style: numbers), Text('−${clock(total - shown)}', style: numbers)],
               ),
             ],
           );
         },
-      );
+      ),
+    );
+  }
+}
+
+class _SeekPainter extends CustomPainter {
+  _SeekPainter(this.value, this.grow, this.active, this.thumb) : super(repaint: grow);
+
+  final double value;
+  final Animation<double> grow;
+  final Color active;
+  final Color thumb;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = 7 + 3 * grow.value;
+    final h = 4 + 2 * grow.value;
+    final width = size.width - 2 * r;
+    final y = size.height / 2;
+    void line(double w, Color color) =>
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(r, y - h / 2, w, h), Radius.circular(h / 2)), Paint()..color = color);
+    line(width, _on(0.22));
+    line(width * value, active);
+    canvas.drawCircle(Offset(r + width * value, y), r, Paint()..color = thumb);
+  }
+
+  @override
+  bool shouldRepaint(_SeekPainter old) => old.value != value || old.active != active;
+}
+
+/// Player, Letras e Labs trocam o painel no mesmo lugar, sem abrir outra tela.
+class _PaneBar extends StatelessWidget {
+  const _PaneBar({required this.pane, required this.onPick});
+
+  final _Pane pane;
+  final ValueChanged<_Pane> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: _on(0.07), borderRadius: Corner.segment),
+      child: Row(
+        spacing: 4,
+        children: [
+          for (final p in _Pane.values)
+            Expanded(
+              child: Semantics(
+                selected: p == pane,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  height: 44,
+                  decoration: BoxDecoration(color: c.accent.withValues(alpha: p == pane ? 1 : 0), borderRadius: Corner.segmentItem),
+                  child: Tap(
+                    onTap: () => onPick(p),
+                    label: p.label,
+                    radius: Corner.segmentItem,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Drawn(p.glyph, size: 20, color: p == pane ? c.accentInk : _on(0.9)),
+                        const SizedBox(width: 7),
+                        Flexible(child: Text(p.label, maxLines: 1, style: c.button.copyWith(fontSize: 13.5, color: p == pane ? c.accentInk : _on(0.9)))),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
