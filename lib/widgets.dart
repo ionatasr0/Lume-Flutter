@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import 'library.dart';
@@ -6,28 +9,70 @@ import 'song.dart';
 import 'theme.dart';
 
 class Cover extends StatefulWidget {
-  const Cover(this.song, {super.key, required this.size, this.radius = 8, this.px = 144});
+  const Cover(this.song, {super.key, required this.size, this.radius = 8, this.large = false});
 
   final Song song;
   final double size;
   final double radius;
-  final int px;
+  final bool large;
 
   @override
   State<Cover> createState() => _CoverState();
 }
 
 class _CoverState extends State<Cover> {
-  late Future<dynamic> _future = Library.art(widget.song, widget.px);
+  Uint8List? _bytes;
+  ArtTicket? _ticket;
+  Timer? _delay;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
 
   @override
   void didUpdateWidget(Cover old) {
     super.didUpdateWidget(old);
-    if (old.song.id != widget.song.id || old.px != widget.px) _future = Library.art(widget.song, widget.px);
+    if (old.song.id != widget.song.id) {
+      _forget();
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _forget();
+    super.dispose();
+  }
+
+  void _forget() {
+    _delay?.cancel();
+    _ticket?.cancel();
+  }
+
+  void _load() {
+    final song = widget.song;
+    if (widget.large) {
+      // A capa anterior fica até a nova chegar, sem piscar.
+      Library.large(song).then((b) {
+        if (mounted && song.id == widget.song.id) setState(() => _bytes = b);
+      });
+      return;
+    }
+    _bytes = Library.small(song);
+    if (Library.hasSmall(song)) return;
+    // Passando voando, nem pede.
+    _delay = Timer(const Duration(milliseconds: 50), () {
+      _ticket = Library.askSmall(song, (b) {
+        if (mounted && song.id == widget.song.id) setState(() => _bytes = b);
+      });
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final bytes = _bytes;
     final empty = ColoredBox(
       color: Lume.solid,
       child: Icon(Icons.music_note_rounded, color: Lume.muted, size: widget.size * 0.45),
@@ -36,14 +81,15 @@ class _CoverState extends State<Cover> {
       borderRadius: BorderRadius.circular(widget.radius),
       child: SizedBox.square(
         dimension: widget.size,
-        child: FutureBuilder(
-          future: _future,
-          builder: (context, snap) {
-            final bytes = snap.data;
-            if (bytes == null) return empty;
-            return Image.memory(bytes, fit: BoxFit.cover, cacheWidth: widget.px, gaplessPlayback: true, errorBuilder: (_, _, _) => empty);
-          },
-        ),
+        child: bytes == null
+            ? empty
+            : Image.memory(
+                bytes,
+                fit: BoxFit.cover,
+                cacheWidth: widget.large ? 800 : 132,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => empty,
+              ),
       ),
     );
   }

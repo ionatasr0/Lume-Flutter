@@ -96,10 +96,7 @@ class QueueScreen extends StatelessWidget {
                     buildDefaultDragHandles: false,
                     itemExtent: 60,
                     itemCount: upcoming.length,
-                    onReorder: (from, to) {
-                      if (to > from) to -= 1;
-                      player.move(first + from, first + to);
-                    },
+                    onReorderItem: (from, to) => player.move(first + from, first + to),
                     itemBuilder: (context, i) {
                       final e = upcoming[i];
                       return Material(

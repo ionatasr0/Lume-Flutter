@@ -130,7 +130,7 @@ class _BodyState extends State<_Body> {
                         stops: [0, 0.07, 0.72, 1],
                         colors: [Colors.transparent, Colors.black, Colors.black, Colors.transparent],
                       ).createShader(rect),
-                      child: Cover(song, size: side, radius: 0, px: 1000),
+                      child: Cover(song, size: side, radius: 0, large: true),
                     ),
                   );
                 },
@@ -225,7 +225,8 @@ class _SoundLineState extends State<SoundLine> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(SoundLine old) {
     super.didUpdateWidget(old);
-    _refresh();
+    // Só quando troca a música: abrir o arquivo à toa disputa o cartão com o som.
+    if (old.song.id != widget.song.id) _refresh();
   }
 
   Future<void> _refresh() async {

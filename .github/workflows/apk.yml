@@ -24,7 +24,7 @@ jobs:
         run: |
           flutter create --platforms=android --org com.jonatas --project-name lume_mini .
           cp android_overlay/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-          cp android_overlay/kotlin/MainActivity.kt android/app/src/main/kotlin/com/jonatas/lume_mini/MainActivity.kt
+          cp android_overlay/kotlin/*.kt android/app/src/main/kotlin/com/jonatas/lume_mini/
           cp -r android_overlay/res/. android/app/src/main/res/
           mkdir -p ~/.android
           cp signing/teste.keystore ~/.android/debug.keystore

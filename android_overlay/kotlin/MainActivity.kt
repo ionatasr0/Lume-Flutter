@@ -11,21 +11,43 @@ import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.provider.MediaStore
 import android.util.Size
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.Executors
 
 /** A ponte entre o Flutter e o Android: músicas, capas, detalhes do arquivo e saída de som. */
 class MainActivity : AudioServiceActivity() {
-    private val worker = Executors.newFixedThreadPool(2)
+    // Prioridade baixa: carregar capa nunca passa na frente do som.
+    private val worker = Executors.newFixedThreadPool(2) { job ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            job.run()
+        }, "lume-capas")
+    }
+    private val prefs by lazy { getSharedPreferences("lume_mini", MODE_PRIVATE) }
     private val main = Handler(Looper.getMainLooper())
     private var pending: MethodChannel.Result? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        BlackBox.install(applicationContext)
+        super.onCreate(savedInstanceState)
+        // Pede a taxa mais alta da tela, na mesma resolução.
+        val mode = window.decorView.display?.mode ?: @Suppress("DEPRECATION") windowManager.defaultDisplay.mode
+        @Suppress("DEPRECATION")
+        val best = windowManager.defaultDisplay.supportedModes
+            .filter { it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight }
+            .maxByOrNull { it.refreshRate }
+        if (best != null) window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -37,7 +59,8 @@ class MainActivity : AudioServiceActivity() {
                     val id = call.argument<Number>("id")!!.toLong()
                     val albumId = call.argument<Number>("albumId")!!.toLong()
                     val px = call.argument<Int>("px")!!
-                    background(result) { art(id, albumId, px)?.let(::jpeg) }
+                    val modified = call.argument<Number>("modified")?.toLong() ?: 0L
+                    background(result) { artBytes(id, albumId, px, modified) }
                 }
                 "color" -> {
                     val id = call.argument<Number>("id")!!.toLong()
@@ -49,6 +72,12 @@ class MainActivity : AudioServiceActivity() {
                     background(result) { details(id) }
                 }
                 "output" -> result.success(output())
+                "report" -> background(result) { BlackBox.report(applicationContext) }
+                "looseScroll" -> result.success(prefs.getBoolean("loose_scroll", false))
+                "setLooseScroll" -> {
+                    prefs.edit().putBoolean("loose_scroll", call.argument<Boolean>("on") == true).apply()
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -101,6 +130,7 @@ class MainActivity : AudioServiceActivity() {
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.MIME_TYPE,
+            MediaStore.Audio.Media.DATE_MODIFIED,
         )
         val out = ArrayList<Map<String, Any?>>()
         contentResolver.query(
@@ -120,6 +150,7 @@ class MainActivity : AudioServiceActivity() {
                         "albumId" to c.getLong(3),
                         "durationMs" to c.getLong(4),
                         "mime" to c.getString(5),
+                        "modified" to c.getLong(6),
                         "uri" to songUri(id).toString(),
                     ),
                 )
@@ -134,6 +165,20 @@ class MainActivity : AudioServiceActivity() {
         }
         val uri = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId)
         return runCatching { contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
+    }
+
+    /** Miniaturas ficam guardadas em disco; arquivo vazio quer dizer "não tem capa". */
+    private fun artBytes(id: Long, albumId: Long, px: Int, modified: Long): ByteArray? {
+        if (px > 200) return art(id, albumId, px)?.let(::jpeg)
+        val file = File(File(cacheDir, "capas").apply { mkdirs() }, "${id}_${modified}_$px.jpg")
+        if (file.exists()) return file.readBytes().takeIf { it.isNotEmpty() }
+        val bytes = art(id, albumId, px)?.let(::jpeg)
+        runCatching {
+            val part = File(file.path + ".${Process.myTid()}")
+            part.writeBytes(bytes ?: ByteArray(0))
+            part.renameTo(file)
+        }
+        return bytes
     }
 
     private fun jpeg(bitmap: Bitmap): ByteArray {

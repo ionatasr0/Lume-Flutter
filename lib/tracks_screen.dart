@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'diagnosis_screen.dart';
+import 'diary.dart';
 import 'library.dart';
 import 'player.dart';
 import 'player_screen.dart';
@@ -56,6 +58,7 @@ class _TracksScreenState extends State<TracksScreen> {
               child: Row(
                 children: [
                   Expanded(child: Text('Faixas', style: inter(30, weight: 800).copyWith(letterSpacing: -0.6))),
+                  Btn(Icons.monitor_heart_outlined, 'Diagnóstico', () => openDiagnosis(context, widget.player)),
                   Btn(Icons.refresh_rounded, 'Procurar músicas de novo', _load),
                 ],
               ),
@@ -104,7 +107,22 @@ class _TracksScreenState extends State<TracksScreen> {
       );
     }
     if (songs == null) return const Center(child: CircularProgressIndicator());
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n is ScrollStartNotification) Smooth.scrolling = true;
+        if (n is ScrollEndNotification) Smooth.scrolling = false;
+        return false;
+      },
+      child: ValueListenableBuilder(
+        valueListenable: Lab.looseScroll,
+        builder: (context, loose, _) => _rows(songs, loose),
+      ),
+    );
+  }
+
+  Widget _rows(List<Song> songs, bool loose) {
     return ListView.builder(
+      physics: loose ? const BouncingScrollPhysics() : null,
       itemExtent: 58,
       itemCount: songs.length,
       itemBuilder: (context, i) {

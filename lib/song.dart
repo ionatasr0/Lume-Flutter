@@ -8,6 +8,7 @@ class Song {
     required this.durationMs,
     required this.mime,
     required this.uri,
+    this.modified = 0,
   });
 
   final int id;
@@ -17,6 +18,7 @@ class Song {
   final int durationMs;
   final String mime;
   final String uri;
+  final int modified;
 
   factory Song.fromMap(Map<Object?, Object?> m) {
     final artist = (m['artist'] as String?) ?? '';
@@ -28,6 +30,7 @@ class Song {
       durationMs: (m['durationMs'] as num?)?.toInt() ?? 0,
       mime: (m['mime'] as String?) ?? '',
       uri: m['uri'] as String,
+      modified: (m['modified'] as num?)?.toInt() ?? 0,
     );
   }
 
