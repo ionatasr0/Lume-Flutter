@@ -24,8 +24,13 @@ android {
     defaultConfig {
         applicationId = "com.jonatas.lume_mini"
         minSdk = 26
-        ndk { abiFilters += listOf("arm64-v8a") }
-        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static") } }
+        // O filtro fica no cmake: o plugin do Flutter mexe no ndk.abiFilters e compilaria o motor três vezes.
+        externalNativeBuild {
+            cmake {
+                abiFilters += listOf("arm64-v8a")
+                arguments += listOf("-DANDROID_STL=c++_static")
+            }
+        }
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

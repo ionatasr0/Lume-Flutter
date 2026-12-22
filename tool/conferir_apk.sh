@@ -3,6 +3,7 @@
 set -euo pipefail
 apk=$1
 grep -q 'lib/arm64-v8a/libondalume.so' <(unzip -l "$apk") || { echo "::error::faltou libondalume.so no APK"; exit 1; }
+if unzip -l "$apk" | grep "lib/" | grep -qv arm64-v8a; then echo "::error::o APK tem bibliotecas de outros processadores"; exit 1; fi
 pasta=$(mktemp -d)
 trap 'rm -r "$pasta"' EXIT
 unzip -q "$apk" 'classes*.dex' -d "$pasta"
