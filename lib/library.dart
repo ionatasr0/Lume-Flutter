@@ -147,11 +147,9 @@ class Library {
       .invokeMethod<Uint8List>('art', {'id': song.id, 'px': px, 'modified': song.modified})
       .catchError((Object _) => null);
 
-  /// A capa já desfocada, bem pequena, e a cor média dela atrás da barra de cima.
-  static Future<({Uint8List png, int tone})?> backdrop(Song song, {String? file}) async {
-    final raw = await _channel.invokeMapMethod<String, Object?>('backdrop', {'id': song.id, 'file': file}).catchError((Object _) => null);
-    return raw == null ? null : (png: raw['png']! as Uint8List, tone: raw['tone']! as int);
-  }
+  /// A capa já desfocada, bem pequena.
+  static Future<Uint8List?> backdrop(Song song, {String? file}) =>
+      _channel.invokeMethod<Uint8List>('backdrop', {'id': song.id, 'file': file}).catchError((Object _) => null);
 
   static Future<bool> looseScroll() async =>
       await _channel.invokeMethod<bool>('looseScroll').catchError((Object _) => false) ?? false;

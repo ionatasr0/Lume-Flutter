@@ -14,24 +14,13 @@ object Backdrop {
     /** Força do desfoque em fração da largura: o blur "Médio" do Lume no player. */
     private const val SIGMA = 0.057f * 100f / 90f
 
-    /** "png": a imagem; "tone": a cor média da capa atrás da barra de cima. Nulo se a faixa não tem capa. */
-    fun of(context: Context, trackId: Long, file: String? = null): Map<String, Any>? {
+    /** A imagem em PNG. Nulo se a faixa não tem capa. */
+    fun of(context: Context, trackId: Long, file: String? = null): ByteArray? {
         val cover = (if (file == null) null else ArtSource.photo(file, 320)) ?: ArtSource.decode(context, trackId, 320) ?: return null
         val out = ByteArrayOutputStream()
         // PNG: em JPEG os blocos de compressão apareceriam na tela cheia.
         blur(cover).compress(Bitmap.CompressFormat.PNG, 100, out)
-        return mapOf("png" to out.toByteArray(), "tone" to tone(cover))
-    }
-
-    private fun tone(cover: Bitmap): Int {
-        val w = (cover.width / 3).coerceAtLeast(1)
-        val h = (cover.height / 8).coerceAtLeast(1)
-        val px = IntArray(w * h)
-        cover.getPixels(px, 0, w, cover.width / 3, cover.height / 8, w, h)
-        var r = 0L; var g = 0L; var b = 0L
-        for (c in px) { r += (c shr 16) and 0xFF; g += (c shr 8) and 0xFF; b += c and 0xFF }
-        val n = px.size
-        return (0xFF shl 24) or ((r / n).toInt() shl 16) or ((g / n).toInt() shl 8) or (b / n).toInt()
+        return out.toByteArray()
     }
 
     private fun blur(src: Bitmap): Bitmap {

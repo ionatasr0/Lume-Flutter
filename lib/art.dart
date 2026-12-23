@@ -37,7 +37,7 @@ class Artwork {
   static final _covers = _Shelf(3);
   static final _heroes = _Shelf(2);
   static final _wholes = _Shelf(2);
-  static final _edges = _Shelf(3);
+  static final _moods = _Shelf(4);
   static final _backdrops = _Shelf(6);
 
   /// Tamanho da capa do player em pixels de verdade; a tela informa antes de pedir.
@@ -46,51 +46,35 @@ class Artwork {
   /// A capa inteira, nítida até a borda e na proporção dela, para o modo de descanso.
   static Future<Baked> whole(Song song) => _wholes.get(_key(song), () => _bakeCover(song, Library.art(song, 1024), null, const [0, 1], const [_full, _full]));
 
-  /// A capa miúda e desfocada, de onde sai o fundo do descanso. "tone" é a cor viva da moldura da capa e,
-  /// no lugar da opacidade, o ponto mais claro da beirada de baixo.
-  static Future<Baked> edges(Song song) => _edges.get(_key(song), () => _bakeEdges(song));
+  /// O fundo do player: o de sempre, bem mais desfocado. "tone" é um cinza com o brilho do ponto mais claro.
+  static Future<Baked> mood(Song song) => _moods.get(_key(song), () => _bakeMood(song));
 
-  static Future<Baked> _bakeEdges(Song song) async {
+  static Future<Baked> _bakeMood(Song song) async {
     // Uma cópia: a original pode sair da prateleira no meio da conta.
-    final art = (await whole(song)).image.clone();
-    final own = Size(art.width.toDouble(), art.height.toDouble());
-    final size = own * (96 / own.longestSide);
-    final area = Offset.zero & Size(size.width.roundToDouble(), size.height.roundToDouble());
-    // Um pouco mais de cor: o desfoque sempre desbota.
-    const s = 1.15, r = 0.2126 * (1 - s), g = 0.7152 * (1 - s), b = 0.0722 * (1 - s);
-    final image = await _record(area.size, (canvas) {
-      canvas.saveLayer(area, Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: 8, sigmaY: 3, tileMode: TileMode.clamp));
-      canvas.drawImageRect(
-        art,
-        Offset.zero & own,
-        area,
-        Paint()
-          ..filterQuality = FilterQuality.medium
-          ..colorFilter = const ColorFilter.matrix([r + s, g, b, 0, 0, r, g + s, b, 0, 0, r, g, b + s, 0, 0, 0, 0, 0, 1, 0]),
-      );
-      canvas.restore();
-    });
+    final art = await backdrop(song).then((b) => b.image.clone());
+    final size = Size(art.width.toDouble(), art.height.toDouble());
+    final sigma = size.longestSide * 0.145;
+    final soft = await _record(size, (canvas) => canvas.drawImage(art, Offset.zero, Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp)));
     art.dispose();
-    final px = (await image.toByteData())!.buffer.asUint8List();
+    final px = (await soft.toByteData())!.buffer.asUint8List();
+    // Tira uma parte do cinza de cada cor: o preto fica mais preto e o azul mais azul, sem mudar o tom.
     var light = 0;
-    // As cores vivas da moldura pesam mais que as apagadas; o miolo da capa não conta.
-    var sumR = 0.0, sumG = 0.0, sumB = 0.0, sum = 0.0;
-    final w = image.width, h = image.height;
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        final i = (y * w + x) * 4;
-        final red = px[i], green = px[i + 1], blue = px[i + 2];
-        final top = max(red, max(green, blue)), low = min(red, min(green, blue));
-        if (y >= h * 0.85) light = max(light, top);
-        if (x >= w * 0.12 && x < w * 0.88 && y >= h * 0.12 && y < h * 0.88) continue;
-        final weight = (top - low) / 255 + 0.001;
-        sumR += red * weight;
-        sumG += green * weight;
-        sumB += blue * weight;
-        sum += weight;
+    for (var i = 0; i < px.length; i += 4) {
+      final grey = min(px[i], min(px[i + 1], px[i + 2])) * 0.45;
+      for (var c = i; c < i + 3; c++) {
+        px[c] = (px[c] - grey).round();
+        light = max(light, px[c]);
       }
     }
-    return (songId: song.id, image: image, tone: Color.fromARGB(light, (sumR / sum).round(), (sumG / sum).round(), (sumB / sum).round()));
+    final buffer = await ui.ImmutableBuffer.fromUint8List(px);
+    final raw = ui.ImageDescriptor.raw(buffer, width: soft.width, height: soft.height, pixelFormat: ui.PixelFormat.rgba8888);
+    final codec = await raw.instantiateCodec();
+    final image = (await codec.getNextFrame()).image;
+    codec.dispose();
+    raw.dispose();
+    buffer.dispose();
+    soft.dispose();
+    return (songId: song.id, image: image, tone: Color.fromARGB(255, light, light, light));
   }
 
   static Future<Baked> cover(Song song) =>
@@ -117,7 +101,7 @@ class Artwork {
   /// Capa e fundo de quem vai aparecer, para o player abrir com tudo no lugar.
   static void prepare(Song song) {
     cover(song);
-    backdrop(song);
+    mood(song);
   }
 
   /// O Android avisou que falta memória. O que está na tela tem cópia própria e continua lá.
@@ -126,7 +110,7 @@ class Artwork {
     _covers.clear();
     _heroes.clear();
     _wholes.clear();
-    _edges.clear();
+    _moods.clear();
     _backdrops.clear();
   }
 
@@ -166,8 +150,8 @@ class Artwork {
   static Future<Baked> _bakeBackdrop(Song song, String? file) async {
     final ready = await Library.backdrop(song, file: file);
     if (ready != null) {
-      final image = await _open(ready.png);
-      if (image != null) return (songId: song.id, image: image, tone: Color(ready.tone));
+      final image = await _open(ready);
+      if (image != null) return (songId: song.id, image: image, tone: null);
     }
     const size = Size(96, 96);
     final image = await _record(size, (canvas) => canvas.drawRect(Offset.zero & size, Paint()..shader = spareGradient(song).createShader(Offset.zero & size)));
@@ -218,7 +202,7 @@ class _Shelf {
   }
 }
 
-typedef ArtDraw = void Function(Canvas canvas, ui.Image image, Color? tone, double alpha);
+typedef ArtDraw = void Function(Canvas canvas, Size size, ui.Image image, Color? tone, double alpha);
 
 /// Mostra a imagem pronta de uma faixa. Trocou a música, a nova surge por cima da antiga; enquanto
 /// ela não chega, a antiga fica.
@@ -321,7 +305,7 @@ class _FadePainter extends CustomPainter {
 
   void _draw(Canvas canvas, Size size, ui.Image image, Color? tone, double alpha) {
     if (alpha <= 0) return;
-    if (draw != null) return draw!(canvas, image, tone, alpha);
+    if (draw != null) return draw!(canvas, size, image, tone, alpha);
     final whole = Size(image.width.toDouble(), image.height.toDouble());
     final fitted = applyBoxFit(fit, whole, size);
     final source = Alignment.center.inscribe(fitted.source, Offset.zero & whole);

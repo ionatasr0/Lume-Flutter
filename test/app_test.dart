@@ -237,7 +237,7 @@ void main() {
           return art[(args['id']! as int, px == 320 ? 132 : px)];
         case 'backdrop':
           final png = art[(args!['id']! as int, 96)];
-          return png == null ? null : {'png': png, 'tone': 0xFFD0A060};
+          return png;
         case 'report':
           return 'REGISTRO';
         case 'mosaic':
@@ -1238,41 +1238,59 @@ void main() {
         ];
       }))!;
 
-  testWidgets('descanso: a cor do fundo encosta na da capa, e capa preta tem fundo preto', (tester) async {
+  testWidgets('o fundo é igual no player e no descanso, e só tem as cores da capa', (tester) async {
     final rest = await openPlaying(tester, lyrics: _lyrics());
-    rest.enter();
-    await settle(tester);
-    final w = tester.view.physicalSize.width / tester.view.devicePixelRatio;
-    // A capa de exemplo é quadrada e ocupa a largura toda.
-    final low = tester.getTopLeft(find.byType(FitTitle)).dy;
-    const inset = 80 / 2.625;
-    final top = inset + (low - 20 - inset - w) / 2;
-    double gap(Color a, Color b) => [(a.r - b.r).abs(), (a.g - b.g).abs(), (a.b - b.b).abs()].reduce(max);
-    for (final x in [40.0, w / 2, w - 40]) {
-      final c = await colors(tester, [Offset(x, top - 3), Offset(x, top + 3), Offset(x, top + w - 3), Offset(x, top + w + 3)]);
-      expect(gap(c[0], c[1]), lessThan(0.12), reason: 'em cima, x=$x: $c');
-      expect(gap(c[2], c[3]), lessThan(0.12), reason: 'embaixo, x=$x: $c');
-    }
-    // Agora uma capa toda preta e uma toda branca.
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+    // Beiradas onde nada além do fundo é desenhado, nem antes nem depois.
+    final spots = [const Offset(4, 6), Offset(screen.width - 4, 6), for (final y in [0.72, 0.8, 0.9, 0.99]) ...[Offset(4, screen.height * y), Offset(screen.width - 4, screen.height * y)]];
     Future<void> plain(int id, Color color) async => tester.runAsync(() async {
-          final recorder = ui.PictureRecorder();
-          Canvas(recorder).drawColor(color, BlendMode.src);
-          final image = await recorder.endRecording().toImage(600, 600);
-          art[(id, 1024)] = (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+          for (final px in [96, 1024]) {
+            final recorder = ui.PictureRecorder();
+            Canvas(recorder).drawColor(color, BlendMode.src);
+            final image = await recorder.endRecording().toImage(px, px);
+            art[(id, px)] = (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+          }
         });
     await plain(5, const Color(0xFF000000));
     await plain(6, const Color(0xFFFFFFFF));
-    player.apply({...playing, 'playing': true, 'index': 4});
-    await settle(tester);
-    for (final c in await colors(tester, [const Offset(200, 5), Offset(200, top - 20), Offset(200, top + w + 40), Offset(390, low + 10)])) {
+    await plain(7, const Color(0xFFC02020));
+
+    Future<List<Color>> both(int index) async {
+      player.apply({...playing, 'playing': true, 'index': index});
+      await settle(tester);
+      final before = await colors(tester, spots);
+      rest.enter();
+      await settle(tester);
+      expect(await colors(tester, spots), before);
+      return before;
+    }
+
+    Future<void> wake() async {
+      await tester.tapAt(const Offset(200, 400));
+      await settle(tester);
+      expect(rest.blocking, isFalse);
+    }
+
+    await both(0);
+    await wake();
+    for (final c in await both(4)) {
       expect(c, const Color(0xFF000000));
     }
-    player.apply({...playing, 'playing': true, 'index': 5});
-    await settle(tester);
+    await wake();
+    // Capa branca: escuro o bastante para o texto claro, e sem cor nenhuma.
+    for (final c in await both(5)) {
+      expect(1.05 / (c.computeLuminance() + 0.05), greaterThan(7));
+      expect(max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), lessThan(0.01));
+    }
     await shot(tester, '139-descanso-branca');
-    // Atrás do nome, escuro o bastante para o texto claro.
-    final behind = (await colors(tester, [Offset(w - 8, low + 20)])).single;
-    expect(0.95 / (behind.computeLuminance() + 0.05), greaterThan(4.5));
+    await wake();
+    await shot(tester, '139-player-branca');
+    // Capa vermelha: o mesmo tom de vermelho, só mais escuro.
+    for (final c in await both(6)) {
+      expect(c.r, greaterThan(0.1));
+      expect(c.g, lessThan(c.r / 4));
+      expect(c.g, closeTo(c.b, 0.01));
+    }
   });
 
   testWidgets('descanso AMOLED: fundo apagado, escurece, muda de lugar e volta exato', (tester) async {
