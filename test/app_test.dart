@@ -933,13 +933,13 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
-  testWidgets('prévia: verso de agora e o próximo, muda com a música e abre a letra', (tester) async {
+  testWidgets('prévia: só o verso de agora, muda com a música e abre a letra', (tester) async {
     answer = _answer(_lyrics());
     await open(tester);
     shell(tester).openPlayer();
     await settle(tester);
     await shot(tester, '130-previa');
-    // Verso grande: inteiro, em duas linhas, no lugar do próximo.
+    // Verso grande: inteiro, em duas linhas.
     expect(verse(tester).text, 'Noite adentro, sem pressa nenhuma de chegar a lugar nenhum');
     expect(tester.getSize(find.byType(KaraokeLine)).height, greaterThan(40));
     expect(find.text('o rádio chia uma canção'), findsNothing);
@@ -950,13 +950,15 @@ void main() {
     // O nome não pula quando o tamanho do verso muda.
     expect(tester.getTopLeft(find.text('Marés').hitTestable()), title);
     expect(verse(tester).text, 'que ninguém mais lembrou');
-    expect(find.text('Fica mais um pouco'), findsOneWidget);
+    expect(find.text('Fica mais um pouco'), findsNothing);
     expect(find.text('o rádio chia uma canção'), findsNothing);
-    // Introdução: só o próximo. No último verso, só ele.
+    await shot(tester, '138-previa-curta');
+    // Introdução: ninguém canta, nada escrito, e o nome no mesmo lugar.
     player.apply({...playing, 'positionMs': 20000});
     await settle(tester);
     await shot(tester, '131-previa-introducao');
-    expect(find.text('A rua acende devagar'), findsOneWidget);
+    expect(find.text('A rua acende devagar'), findsNothing);
+    expect(tester.getTopLeft(find.text('Marés').hitTestable()), title);
     expect(find.text('e eu ainda sei teu nome'), findsNothing);
     player.apply({...playing, 'positionMs': 90000});
     await settle(tester);

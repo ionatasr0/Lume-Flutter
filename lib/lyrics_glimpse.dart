@@ -13,8 +13,8 @@ import 'song.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// A prévia da letra embaixo do nome: o verso de agora, com as palavras acendendo no ritmo, e o
-/// próximo. Verso grande ocupa as duas linhas. No descanso, só o de agora, maior. Sem letra com tempo, não ocupa lugar.
+/// A prévia da letra embaixo do nome: só o verso de agora, com as palavras acendendo no ritmo.
+/// O lugar é sempre de duas linhas, para o nome não pular a cada verso. No descanso, fica maior. Sem letra com tempo, não ocupa lugar.
 class LyricsGlimpse extends StatefulWidget {
   const LyricsGlimpse({super.key, required this.player, required this.song, required this.feed, required this.rest, required this.onOpen});
 
@@ -151,7 +151,6 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with TickerProviderStateM
   Widget _build(Palette c, TextScaler scaler, Lyrics? lyrics, int at) {
     final rows = lyrics?.rows ?? const <LyricRow>[];
     final now = at >= 0 && _sung(rows[at]) ? rows[at].text : null;
-    final next = rows.skip(at + 1).where(_sung).firstOrNull?.text;
     final key = ValueKey((widget.song.id, lyrics?.source, at));
     final lines = AnimatedSwitcher(
       duration: const Duration(milliseconds: 280),
@@ -164,13 +163,13 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with TickerProviderStateM
           child: child,
         ),
       ),
-      child: _Lines(key: key, now: now, next: next, words: _words, clock: _clock, rest: widget.rest, scaler: scaler, style: c.title.weight(700), accent: c.accent),
+      child: _Lines(key: key, now: now, words: _words, clock: _clock, rest: widget.rest, scaler: scaler, style: c.title.weight(700), accent: c.accent),
     );
     return AnimatedBuilder(
       animation: Listenable.merge([_room, widget.rest]),
       child: Tap(
         onTap: widget.onOpen,
-        label: ['Letra', ?now ?? next, 'Abrir a letra completa'].join('. '),
+        label: ['Letra', ?now, 'Abrir a letra completa'].join('. '),
         child: lines,
       ),
       builder: (context, child) {
@@ -196,10 +195,9 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with TickerProviderStateM
 typedef _Fit = ({double size, List<int> breaks, bool whole});
 
 class _Lines extends StatefulWidget {
-  const _Lines({super.key, required this.now, required this.next, required this.words, required this.clock, required this.rest, required this.scaler, required this.style, required this.accent});
+  const _Lines({super.key, required this.now, required this.words, required this.clock, required this.rest, required this.scaler, required this.style, required this.accent});
 
   final String? now;
-  final String? next;
   final List<LyricUnit>? words;
   final ValueNotifier<int> clock;
   final Animation<double> rest;
@@ -292,22 +290,6 @@ class _LinesState extends State<_Lines> {
                 final coming = same ? (t - 0.25) / 0.4 : (t - 0.45) / 0.45;
                 if (leaving > 0) children.add(_verse(_normal, size, leaving));
                 if (coming > 0) children.add(_verse(_resting, size, coming));
-              }
-              if (widget.next != null && t < 0.25 && (!sung || _normal.breaks.length == 1)) {
-                children.add(Positioned(
-                  top: _Lines.line(widget.scaler, _Lines.normal),
-                  left: 0,
-                  right: 0,
-                  child: Opacity(
-                    opacity: 1 - 4 * t,
-                    child: Text(
-                      widget.next!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: widget.style.copyWith(fontSize: 14, height: 1.6, letterSpacing: 0, color: widget.style.color!.withValues(alpha: 0.55)),
-                    ),
-                  ),
-                ));
               }
               return Stack(clipBehavior: Clip.none, children: children);
             },
