@@ -1,8 +1,11 @@
 import 'dart:math';
-import 'dart:ui';
+import 'dart:ui' show lerpDouble;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
+import 'karaoke.dart';
 import 'lyrics.dart';
 import 'lyrics_feed.dart';
 import 'player.dart';
@@ -10,8 +13,8 @@ import 'song.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// A prévia da letra embaixo do nome: o verso de agora e o próximo, uma linha cada. No descanso,
-/// só o de agora, maior e em até duas linhas. Sem letra com tempo, não ocupa lugar.
+/// A prévia da letra embaixo do nome: o verso de agora, com as palavras acendendo no ritmo, e o
+/// próximo. Verso grande ocupa as duas linhas. No descanso, só o de agora, maior. Sem letra com tempo, não ocupa lugar.
 class LyricsGlimpse extends StatefulWidget {
   const LyricsGlimpse({super.key, required this.player, required this.song, required this.feed, required this.rest, required this.onOpen});
 
@@ -25,7 +28,7 @@ class LyricsGlimpse extends StatefulWidget {
   State<LyricsGlimpse> createState() => _LyricsGlimpseState();
 }
 
-class _LyricsGlimpseState extends State<LyricsGlimpse> with SingleTickerProviderStateMixin {
+class _LyricsGlimpseState extends State<LyricsGlimpse> with TickerProviderStateMixin {
   late final _room = AnimationController(vsync: this, duration: const Duration(milliseconds: 320));
   Lyrics? _lyrics;
   bool _visible = false;
@@ -33,6 +36,30 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with SingleTickerProvider
 
   int _at = -1;
   Widget? _built;
+
+  /// A posição da música para as palavras: anda a cada quadro só enquanto há palavra sendo cantada.
+  final _clock = ValueNotifier(0);
+  late final Ticker _frames = createTicker((_) => _step());
+
+  void _step() {
+    final now = widget.player.position.inMilliseconds;
+    // O acerto com o motor às vezes recua uns milissegundos: a palavra espera, em vez de voltar.
+    if (now >= _clock.value || _clock.value - now >= 120) _clock.value = now;
+    if (!_singing(now)) _frames.stop();
+  }
+
+  bool _singing(int now) {
+    final words = _words;
+    return words != null && widget.player.playing && now < words.last.end + 600;
+  }
+
+  /// As palavras do verso de agora; nulo se a letra não tem o tempo delas ou se a pessoa preferiu por linha.
+  List<LyricUnit>? get _words {
+    final lyrics = _lyrics;
+    if (lyrics == null || _at < 0 || !lyrics.wordTiming || !LyricsLink.config.value.word) return null;
+    final row = lyrics.rows[_at];
+    return row.words.isEmpty || !_sung(row) ? null : row.words;
+  }
 
   @override
   void initState() {
@@ -61,6 +88,8 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with SingleTickerProvider
     widget.feed.removeListener(_changed);
     if (_watching) widget.player.unwatch();
     _room.dispose();
+    _frames.dispose();
+    _clock.dispose();
     super.dispose();
   }
 
@@ -108,9 +137,12 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with SingleTickerProvider
       builder: (context, now) {
         final lyrics = _lyrics;
         final at = lyrics == null ? -1 : _row(lyrics, now.inMilliseconds);
-        // O mesmo verso devolve o mesmo desenho: nada é refeito.
-        if (_built case final built? when at == _at) return built;
+        final same = at == _at;
         _at = at;
+        _step();
+        if (_singing(now.inMilliseconds) && !_frames.isActive) _frames.start();
+        // O mesmo verso devolve o mesmo desenho: nada é refeito.
+        if (_built case final built? when same) return built;
         return _built = _build(c, scaler, lyrics, at);
       },
     );
@@ -132,7 +164,7 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with SingleTickerProvider
           child: child,
         ),
       ),
-      child: _Lines(key: key, now: now, next: next, rest: widget.rest, scaler: scaler, style: c.title.weight(700), ink: c.text),
+      child: _Lines(key: key, now: now, next: next, words: _words, clock: _clock, rest: widget.rest, scaler: scaler, style: c.title.weight(700), accent: c.accent),
     );
     return AnimatedBuilder(
       animation: Listenable.merge([_room, widget.rest]),
@@ -145,7 +177,7 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with SingleTickerProvider
         final open = Curves.fastOutSlowIn.transform(_room.value);
         if (open == 0) return const SizedBox(width: double.infinity);
         final t = Curves.easeInOutCubic.transform(widget.rest.value);
-        final height = lerpDouble(_Lines.first(scaler, 0) + _Lines.second(scaler), 2 * _Lines.first(scaler, 1), t)!;
+        final height = 2 * lerpDouble(_Lines.line(scaler, _Lines.normal), _Lines.line(scaler, _Lines.resting), t)!;
         final gap = lerpDouble(8, 16, t)!;
         return ClipRect(
           clipBehavior: open == 1 ? Clip.none : Clip.hardEdge,
@@ -160,45 +192,125 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with SingleTickerProvider
   }
 }
 
-class _Lines extends StatelessWidget {
-  const _Lines({super.key, required this.now, required this.next, required this.rest, required this.scaler, required this.style, required this.ink});
+/// Como um verso cabe: o tamanho da letra e onde cada linha acaba. [whole] falso: nem encolhendo coube.
+typedef _Fit = ({double size, List<int> breaks, bool whole});
+
+class _Lines extends StatefulWidget {
+  const _Lines({super.key, required this.now, required this.next, required this.words, required this.clock, required this.rest, required this.scaler, required this.style, required this.accent});
 
   final String? now;
   final String? next;
+  final List<LyricUnit>? words;
+  final ValueNotifier<int> clock;
   final Animation<double> rest;
   final TextScaler scaler;
   final TextStyle style;
-  final Color ink;
+  final Color accent;
 
+  static const normal = 19.0;
+  static const resting = 22.0;
   static const _height = 1.36;
-  static double _size(double t) => lerpDouble(19, 22, t)!;
-  static double first(TextScaler scaler, double t) => scaler.scale(_size(t)) * _height;
-  static double second(TextScaler scaler) => scaler.scale(14) * 1.6;
+  static double line(TextScaler scaler, double size) => scaler.scale(size) * _height;
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: rest,
-        builder: (context, _) {
-          final t = Curves.easeInOutCubic.transform(rest.value);
-          final size = _size(t);
-          final big = style.copyWith(fontSize: size, height: _height, letterSpacing: -0.01 * size);
-          Widget line(String text, TextStyle style, int lines) => Text(text, maxLines: lines, overflow: TextOverflow.ellipsis, style: style);
-          return Stack(
-            clipBehavior: Clip.none,
-            children: [
-              if (now != null) ...[
-                // O próximo já saiu quando a segunda linha chega. Uma linha vira duas por baixo dela mesma: as palavras que já estavam ali não saem do lugar.
-                if (t < 1) Positioned(top: 0, left: 0, right: 0, child: Opacity(opacity: min(1, (1 - t) / 0.35), child: line(now!, big, 1))),
-                if (t > 0.25) Positioned(top: 0, left: 0, right: 0, child: Opacity(opacity: min(1, (t - 0.25) / 0.4), child: line(now!, big, 2))),
-              ],
-              if (next != null && t < 0.25)
-                Positioned(
-                  top: first(scaler, t),
+  State<_Lines> createState() => _LinesState();
+}
+
+class _LinesState extends State<_Lines> {
+  double? _width;
+  late _Fit _normal;
+  late _Fit _resting;
+
+  TextStyle _style(double size) => widget.style.copyWith(fontSize: size, height: _Lines._height, letterSpacing: -0.01 * size);
+
+  /// Uma linha, mesmo que um tiquinho menor; senão duas inteiras, encolhendo só o que precisar.
+  _Fit _fit(double base, double width) {
+    final painter = TextPainter(textDirection: TextDirection.ltr, textScaler: widget.scaler);
+    List<int> breaks(double size) {
+      painter
+        ..text = TextSpan(text: widget.now, style: _style(size))
+        ..layout(maxWidth: width);
+      var at = 0;
+      return [for (final _ in painter.computeLineMetrics()) at = painter.getLineBoundary(TextPosition(offset: min(at + 1, widget.now!.length))).end];
+    }
+
+    try {
+      for (var size = base; size >= base * 0.9; size -= 0.5) {
+        if (breaks(size) case final b when b.length == 1) return (size: size, breaks: b, whole: true);
+      }
+      const least = 13.0;
+      for (var size = base; size >= least; size -= 0.5) {
+        if (breaks(size) case final b when b.length == 2) return (size: size, breaks: b, whole: true);
+      }
+      return (size: least, breaks: breaks(least), whole: false);
+    } finally {
+      painter.dispose();
+    }
+  }
+
+  Widget _verse(_Fit fit, double scale, double opacity) {
+    final style = _style(fit.size);
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      child: Opacity(
+        opacity: opacity.clamp(0, 1),
+        child: Transform.scale(
+          scale: scale / fit.size,
+          alignment: Alignment.topLeft,
+          child: RepaintBoundary(
+            child: switch (widget.words) {
+              final words? when fit.whole => KaraokeLine(text: widget.now!, words: words, clock: widget.clock, style: style, accent: widget.accent),
+              _ => Text(widget.now!, maxLines: 2, overflow: TextOverflow.ellipsis, style: style),
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) {
+          final sung = widget.now != null;
+          if (sung && box.maxWidth != _width) {
+            _width = box.maxWidth;
+            _normal = _fit(_Lines.normal, box.maxWidth);
+            _resting = _fit(_Lines.resting, box.maxWidth);
+          }
+          return AnimatedBuilder(
+            animation: widget.rest,
+            builder: (context, _) {
+              final t = Curves.easeInOutCubic.transform(widget.rest.value);
+              final children = <Widget>[];
+              if (sung) {
+                final size = lerpDouble(_normal.size, _resting.size, t)!;
+                // Com a mesma quebra, um tamanho vira o outro sem ninguém notar. Com outra, um sai antes de o outro entrar.
+                final same = listEquals(_normal.breaks, _resting.breaks);
+                final leaving = same ? (1 - t) / 0.35 : 1 - t / 0.45;
+                final coming = same ? (t - 0.25) / 0.4 : (t - 0.45) / 0.45;
+                if (leaving > 0) children.add(_verse(_normal, size, leaving));
+                if (coming > 0) children.add(_verse(_resting, size, coming));
+              }
+              if (widget.next != null && t < 0.25 && (!sung || _normal.breaks.length == 1)) {
+                children.add(Positioned(
+                  top: _Lines.line(widget.scaler, _Lines.normal),
                   left: 0,
                   right: 0,
-                  child: Opacity(opacity: 1 - 4 * t, child: line(next!, style.copyWith(fontSize: 14, height: 1.6, letterSpacing: 0, color: ink.withValues(alpha: 0.55)), 1)),
-                ),
-            ],
+                  child: Opacity(
+                    opacity: 1 - 4 * t,
+                    child: Text(
+                      widget.next!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: widget.style.copyWith(fontSize: 14, height: 1.6, letterSpacing: 0, color: widget.style.color!.withValues(alpha: 0.55)),
+                    ),
+                  ),
+                ));
+              }
+              return Stack(clipBehavior: Clip.none, children: children);
+            },
           );
         },
       );

@@ -921,6 +921,8 @@ void main() {
     return shell(tester).rest;
   }
 
+  KaraokeLine verse(WidgetTester tester) => tester.widget(find.byType(KaraokeLine));
+
   /// Nada do player encosta em nada nem sai da tela.
   void fits(WidgetTester tester) {
     final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
@@ -937,12 +939,17 @@ void main() {
     shell(tester).openPlayer();
     await settle(tester);
     await shot(tester, '130-previa');
-    expect(find.text('Noite adentro, sem pressa nenhuma de chegar a lugar nenhum'), findsOneWidget);
-    expect(find.text('o rádio chia uma canção'), findsOneWidget);
+    // Verso grande: inteiro, em duas linhas, no lugar do próximo.
+    expect(verse(tester).text, 'Noite adentro, sem pressa nenhuma de chegar a lugar nenhum');
+    expect(tester.getSize(find.byType(KaraokeLine)).height, greaterThan(40));
+    expect(find.text('o rádio chia uma canção'), findsNothing);
     fits(tester);
+    final title = tester.getTopLeft(find.text('Marés').hitTestable());
     player.apply({...playing, 'positionMs': 70000});
     await settle(tester);
-    expect(find.text('que ninguém mais lembrou'), findsOneWidget);
+    // O nome não pula quando o tamanho do verso muda.
+    expect(tester.getTopLeft(find.text('Marés').hitTestable()), title);
+    expect(verse(tester).text, 'que ninguém mais lembrou');
     expect(find.text('Fica mais um pouco'), findsOneWidget);
     expect(find.text('o rádio chia uma canção'), findsNothing);
     // Introdução: só o próximo. No último verso, só ele.
@@ -953,7 +960,7 @@ void main() {
     expect(find.text('e eu ainda sei teu nome'), findsNothing);
     player.apply({...playing, 'positionMs': 90000});
     await settle(tester);
-    expect(find.text('depois a gente vê'), findsOneWidget);
+    expect(verse(tester).text, 'depois a gente vê');
     sent.clear();
     await tester.tap(find.byType(LyricsGlimpse));
     await settle(tester);
@@ -962,7 +969,43 @@ void main() {
     expect(sent.where((c) => c.method == 'load'), isEmpty);
     await tester.tap(find.text('Player'));
     await settle(tester);
+    expect(verse(tester).text, 'depois a gente vê');
+  });
+
+  testWidgets('prévia palavra por palavra: anda com a música, no descanso também, e para com ela', (tester) async {
+    final rest = await openPlaying(tester, lyrics: _lyrics(), state: {'positionMs': 75000});
+    expect(verse(tester).text, 'Fica mais um pouco');
+    // Os dois relógios são de verdade: basta que as palavras andem com o do player.
+    var before = verse(tester).clock.value;
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(verse(tester).clock.value, greaterThan(before));
+    player.apply({...playing, 'playing': true, 'positionMs': 62800});
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, '136-previa-palavras');
+    rest.enter();
+    await settle(tester);
+    await shot(tester, '137-descanso-palavras');
+    before = verse(tester).clock.value;
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(verse(tester).clock.value, greaterThan(before));
+    player.apply({...playing, 'positionMs': 63500});
+    await settle(tester);
+    expect(verse(tester).clock.value, 63500);
+    // Depois da última palavra, nenhum quadro à toa até o próximo verso.
+    player.apply({...playing, 'playing': true, 'positionMs': 184000});
+    await settle(tester);
+    before = verse(tester).clock.value;
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    // Quem escolheu linha por linha não vê palavra nenhuma acender.
+    LyricsLink.receive({..._config, 'word': false});
+    await settle(tester);
+    expect(find.byType(KaraokeLine), findsNothing);
     expect(find.text('depois a gente vê'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('prévia some sem letra, com letra sem tempo e com a sincronia desligada', (tester) async {
@@ -1188,6 +1231,7 @@ void main() {
       rest.enter();
       await settle(tester);
       await shot(tester, '141-$name-descanso');
+      expect(verse(tester).text, startsWith('Noite adentro'));
       fits(tester);
       await tester.pumpWidget(const SizedBox());
     });
