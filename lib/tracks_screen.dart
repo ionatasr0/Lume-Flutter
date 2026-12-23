@@ -129,7 +129,7 @@ class _TracksScreenState extends State<TracksScreen> with SingleTickerProviderSt
             sliver: SliverToBoxAdapter(
               child: enter(
                 0,
-                TabHeader('Faixas', actions: [
+                TabHeader('Faixas', note: songs.isEmpty ? null : plural(songs.length, 'faixa', 'faixas'), actions: [
                   Btn(Glyphs.search, 'Buscar', Shell.of(context).openSearch, iconSize: 22),
                   Btn(Glyphs.sliders, 'Ajustes', () => Shell.of(context).openPage('ajustes', SettingsScreen(player: widget.player, store: widget.store)), iconSize: 22),
                 ]),
