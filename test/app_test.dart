@@ -209,6 +209,8 @@ void main() {
     // O que um teste deixou pronto é do relógio falso dele.
     Artwork.forget();
     Rest.auto.value = true;
+    Rest.amoled.value = false;
+    Rest.barsHidden.value = false;
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = ratio;
     tester.view.padding = tester.view.viewPadding = FakeViewPadding(top: 80, bottom: bottom);
@@ -262,8 +264,9 @@ void main() {
           return <String, int>{'total': 128 << 30, 'free': 41 << 30, 'plays': 87};
         case 'setFolderOrder':
         case 'setLook':
-        case 'hideStatusBar':
+        case 'hideBars':
         case 'setAutoRest':
+        case 'setAmoledRest':
           sent.add(call);
       }
       return null;
@@ -1058,7 +1061,7 @@ void main() {
     await settle(tester);
     await shot(tester, '133-descanso');
     fits(tester);
-    expect(told('hideStatusBar'), [true]);
+    expect(told('hideBars'), [true]);
     expect(told('keepOn'), [true]);
     expect(find.bySemanticsLabel('Pausar').hitTestable(), findsNothing);
     // Onde o botão de pausar estava e vai voltar: nem o primeiro toque nem o segundo do toque duplo valem.
@@ -1069,8 +1072,8 @@ void main() {
     expect(rest.on, isFalse);
     await tester.tapAt(spot);
     await settle(tester);
-    expect(sent.where((c) => !{'hideStatusBar', 'keepOn'}.contains(c.method)), isEmpty);
-    expect(told('hideStatusBar'), [false]);
+    expect(sent.where((c) => !{'hideBars', 'keepOn'}.contains(c.method)), isEmpty);
+    expect(told('hideBars'), [false]);
     expect(told('keepOn'), [false]);
     // Acordado, o mesmo lugar é o botão.
     await tester.tapAt(spot);
@@ -1111,7 +1114,7 @@ void main() {
     await settle(tester);
     expect(rest.on, isFalse);
     expect(rest.blocking, isFalse);
-    expect(told('hideStatusBar'), [true, false]);
+    expect(told('hideBars'), [true, false]);
     // Pausada, a lua só avisa.
     await tester.tap(find.bySemanticsLabel('Modo de descanso'));
     await settle(tester);
@@ -1162,7 +1165,7 @@ void main() {
     shell(tester).playerSlide.close();
     await settle(tester);
     expect(rest.on, isFalse);
-    expect(told('hideStatusBar').last, isFalse);
+    expect(told('hideBars').last, isFalse);
     expect(told('keepOn').last, isFalse);
     await tester.pump(long);
     expect(rest.on, isFalse, reason: 'fechado');
@@ -1191,6 +1194,10 @@ void main() {
     await tester.tap(find.text('Descanso automático'));
     await settle(tester);
     expect(told('setAutoRest'), [false]);
+    await tester.tap(find.text('Descanso para tela AMOLED'));
+    await settle(tester);
+    expect(told('setAmoledRest'), [true]);
+    expect(Rest.amoled.value, isTrue);
     shell(tester).openPlayer();
     await settle(tester);
     await tester.pump(const Duration(seconds: 20));
@@ -1207,9 +1214,104 @@ void main() {
     rest.enter();
     tester.view.padding = tester.view.viewPadding = const FakeViewPadding(bottom: 126);
     await settle(tester);
+    expect(tester.getRect(find.byType(PlayerTopBar)), before);
     rest.leave();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getRect(find.byType(PlayerTopBar)), before);
+    // A barra volta logo depois.
+    tester.view.padding = tester.view.viewPadding = const FakeViewPadding(top: 80, bottom: 126);
     await settle(tester);
     expect(tester.getRect(find.byType(PlayerTopBar)), before);
+  });
+
+  /// A cor de um ponto da tela, em pontos lógicos.
+  Future<List<Color>> colors(WidgetTester tester, List<Offset> at) async => (await tester.runAsync(() async {
+        final image = await (tester.binding.renderViews.first.debugLayer! as OffsetLayer).toImage(Offset.zero & tester.view.physicalSize);
+        final px = (await image.toByteData())!.buffer.asUint8List();
+        final ratio = tester.view.devicePixelRatio;
+        return [
+          for (final o in at)
+            () {
+              final i = ((o.dy * ratio).round() * image.width + (o.dx * ratio).round()) * 4;
+              return Color.fromARGB(255, px[i], px[i + 1], px[i + 2]);
+            }(),
+        ];
+      }))!;
+
+  testWidgets('descanso: a cor do fundo encosta na da capa, e capa preta tem fundo preto', (tester) async {
+    final rest = await openPlaying(tester, lyrics: _lyrics());
+    rest.enter();
+    await settle(tester);
+    final w = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    // A capa de exemplo é quadrada e ocupa a largura toda.
+    final low = tester.getTopLeft(find.byType(FitTitle)).dy;
+    const inset = 80 / 2.625;
+    final top = inset + (low - 20 - inset - w) / 2;
+    double gap(Color a, Color b) => [(a.r - b.r).abs(), (a.g - b.g).abs(), (a.b - b.b).abs()].reduce(max);
+    for (final x in [40.0, w / 2, w - 40]) {
+      final c = await colors(tester, [Offset(x, top - 3), Offset(x, top + 3), Offset(x, top + w - 3), Offset(x, top + w + 3)]);
+      expect(gap(c[0], c[1]), lessThan(0.12), reason: 'em cima, x=$x: $c');
+      expect(gap(c[2], c[3]), lessThan(0.12), reason: 'embaixo, x=$x: $c');
+    }
+    // Agora uma capa toda preta e uma toda branca.
+    Future<void> plain(int id, Color color) async => tester.runAsync(() async {
+          final recorder = ui.PictureRecorder();
+          Canvas(recorder).drawColor(color, BlendMode.src);
+          final image = await recorder.endRecording().toImage(600, 600);
+          art[(id, 1024)] = (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+        });
+    await plain(5, const Color(0xFF000000));
+    await plain(6, const Color(0xFFFFFFFF));
+    player.apply({...playing, 'playing': true, 'index': 4});
+    await settle(tester);
+    for (final c in await colors(tester, [const Offset(200, 5), Offset(200, top - 20), Offset(200, top + w + 40), Offset(390, low + 10)])) {
+      expect(c, const Color(0xFF000000));
+    }
+    player.apply({...playing, 'playing': true, 'index': 5});
+    await settle(tester);
+    await shot(tester, '139-descanso-branca');
+    // Atrás do nome, escuro o bastante para o texto claro.
+    final behind = (await colors(tester, [Offset(w - 8, low + 20)])).single;
+    expect(0.95 / (behind.computeLuminance() + 0.05), greaterThan(4.5));
+  });
+
+  testWidgets('descanso AMOLED: fundo apagado, escurece, muda de lugar e volta exato', (tester) async {
+    Future<List<Rect>> spots() async => [tester.getRect(find.byType(LyricsGlimpse)), tester.getRect(find.byType(SeekBar))];
+    final rest = await openPlaying(tester, lyrics: _lyrics());
+    final before = await spots();
+    Rest.amoled.value = true;
+    rest.enter();
+    tester.view.padding = tester.view.viewPadding = FakeViewPadding.zero;
+    await settle(tester);
+    final hide = sent.lastWhere((c) => c.method == 'hideBars').arguments as Map;
+    expect(hide, {'on': true, 'buttons': true});
+    expect(rest.shade, 0);
+    await shot(tester, '150-amoled');
+    for (final c in await colors(tester, const [Offset(200, 6), Offset(3, 300), Offset(400, 700), Offset(200, 900)])) {
+      expect(c, const Color(0xFF000000));
+    }
+    fits(tester);
+    final screen = Offset.zero & (tester.view.physicalSize / tester.view.devicePixelRatio);
+    final seen = <Rect>{};
+    for (var i = 0; i < 9; i++) {
+      final now = (await spots())[1];
+      seen.add(now);
+      expect(screen.contains(now.topLeft) && screen.contains(now.bottomRight), isTrue);
+      await tester.pump(Rest.stay);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 5));
+    }
+    expect(seen.length, greaterThan(6));
+    expect(rest.shade, closeTo(0.5, 0.01));
+    await shot(tester, '151-amoled-depois');
+    // O toque acende tudo e devolve cada coisa ao lugar.
+    tester.view.padding = tester.view.viewPadding = const FakeViewPadding(top: 80, bottom: 126);
+    await tester.tapAt(const Offset(200, 400));
+    await settle(tester);
+    expect(rest.shade, 0);
+    expect(rest.blocking, isFalse);
+    expect(await spots(), before);
+    expect(told('hideBars').last, isFalse);
   });
 
   // Galaxy A14: 1080×2408 na densidade de fábrica, com gestos ou três botões. E um celular bem pequeno.

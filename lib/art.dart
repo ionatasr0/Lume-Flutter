@@ -37,6 +37,7 @@ class Artwork {
   static final _covers = _Shelf(3);
   static final _heroes = _Shelf(2);
   static final _wholes = _Shelf(2);
+  static final _edges = _Shelf(3);
   static final _backdrops = _Shelf(6);
 
   /// Tamanho da capa do player em pixels de verdade; a tela informa antes de pedir.
@@ -44,6 +45,53 @@ class Artwork {
 
   /// A capa inteira, nítida até a borda e na proporção dela, para o modo de descanso.
   static Future<Baked> whole(Song song) => _wholes.get(_key(song), () => _bakeCover(song, Library.art(song, 1024), null, const [0, 1], const [_full, _full]));
+
+  /// A capa miúda e desfocada, de onde sai o fundo do descanso. "tone" é a cor viva da moldura da capa e,
+  /// no lugar da opacidade, o ponto mais claro da beirada de baixo.
+  static Future<Baked> edges(Song song) => _edges.get(_key(song), () => _bakeEdges(song));
+
+  static Future<Baked> _bakeEdges(Song song) async {
+    // Uma cópia: a original pode sair da prateleira no meio da conta.
+    final art = (await whole(song)).image.clone();
+    final own = Size(art.width.toDouble(), art.height.toDouble());
+    final size = own * (96 / own.longestSide);
+    final area = Offset.zero & Size(size.width.roundToDouble(), size.height.roundToDouble());
+    // Um pouco mais de cor: o desfoque sempre desbota.
+    const s = 1.15, r = 0.2126 * (1 - s), g = 0.7152 * (1 - s), b = 0.0722 * (1 - s);
+    final image = await _record(area.size, (canvas) {
+      canvas.saveLayer(area, Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: 8, sigmaY: 3, tileMode: TileMode.clamp));
+      canvas.drawImageRect(
+        art,
+        Offset.zero & own,
+        area,
+        Paint()
+          ..filterQuality = FilterQuality.medium
+          ..colorFilter = const ColorFilter.matrix([r + s, g, b, 0, 0, r, g + s, b, 0, 0, r, g, b + s, 0, 0, 0, 0, 0, 1, 0]),
+      );
+      canvas.restore();
+    });
+    art.dispose();
+    final px = (await image.toByteData())!.buffer.asUint8List();
+    var light = 0;
+    // As cores vivas da moldura pesam mais que as apagadas; o miolo da capa não conta.
+    var sumR = 0.0, sumG = 0.0, sumB = 0.0, sum = 0.0;
+    final w = image.width, h = image.height;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final i = (y * w + x) * 4;
+        final red = px[i], green = px[i + 1], blue = px[i + 2];
+        final top = max(red, max(green, blue)), low = min(red, min(green, blue));
+        if (y >= h * 0.85) light = max(light, top);
+        if (x >= w * 0.12 && x < w * 0.88 && y >= h * 0.12 && y < h * 0.88) continue;
+        final weight = (top - low) / 255 + 0.001;
+        sumR += red * weight;
+        sumG += green * weight;
+        sumB += blue * weight;
+        sum += weight;
+      }
+    }
+    return (songId: song.id, image: image, tone: Color.fromARGB(light, (sumR / sum).round(), (sumG / sum).round(), (sumB / sum).round()));
+  }
 
   static Future<Baked> cover(Song song) =>
       _covers.get(_key(song), () => _bakeCover(song, Library.art(song, 1024), coverSize, const [0, 0.07, 0.7, 1], const [_clear, _full, _full, _clear]));
@@ -78,6 +126,7 @@ class Artwork {
     _covers.clear();
     _heroes.clear();
     _wholes.clear();
+    _edges.clear();
     _backdrops.clear();
   }
 
@@ -169,10 +218,12 @@ class _Shelf {
   }
 }
 
+typedef ArtDraw = void Function(Canvas canvas, ui.Image image, Color? tone, double alpha);
+
 /// Mostra a imagem pronta de uma faixa. Trocou a música, a nova surge por cima da antiga; enquanto
 /// ela não chega, a antiga fica.
 class ArtFader extends StatefulWidget {
-  const ArtFader({super.key, required this.song, required this.load, required this.duration, this.token, this.fit = BoxFit.cover, this.solid = false, this.appear = false, this.onShown});
+  const ArtFader({super.key, required this.song, required this.load, required this.duration, this.token, this.fit = BoxFit.cover, this.solid = false, this.appear = false, this.onShown, this.draw});
 
   final Song song;
   final Future<Baked> Function(Song) load;
@@ -190,6 +241,9 @@ class ArtFader extends StatefulWidget {
   final bool solid;
   final ValueChanged<Baked>? onShown;
 
+  /// Desenha a imagem de outro jeito que não esticada no espaço.
+  final ArtDraw? draw;
+
   @override
   State<ArtFader> createState() => _ArtFaderState();
 }
@@ -198,6 +252,8 @@ class _ArtFaderState extends State<ArtFader> with SingleTickerProviderStateMixin
   late final _fade = AnimationController(vsync: this, duration: widget.duration);
   ui.Image? _old;
   ui.Image? _new;
+  Color? _oldTone;
+  Color? _newTone;
 
   @override
   void initState() {
@@ -220,6 +276,8 @@ class _ArtFaderState extends State<ArtFader> with SingleTickerProviderStateMixin
       _old?.dispose();
       _old = _new;
       _new = baked.image.clone();
+      _oldTone = _newTone;
+      _newTone = baked.tone;
     });
     widget.onShown?.call(baked);
     await _fade.forward(from: _old == null && !widget.appear ? 1 : 0).orCancel.catchError((Object _) {});
@@ -239,27 +297,31 @@ class _ArtFaderState extends State<ArtFader> with SingleTickerProviderStateMixin
   }
 
   @override
-  Widget build(BuildContext context) => CustomPaint(size: Size.infinite, painter: _FadePainter(_old, _new, _fade, widget.solid, widget.fit));
+  Widget build(BuildContext context) => CustomPaint(size: Size.infinite, painter: _FadePainter(_old, _new, _fade, widget.solid, widget.fit, widget.draw, _oldTone, _newTone));
 }
 
 class _FadePainter extends CustomPainter {
-  _FadePainter(this.old, this.now, this.fade, this.solid, this.fit) : super(repaint: fade);
+  _FadePainter(this.old, this.now, this.fade, this.solid, this.fit, this.draw, this.oldTone, this.tone) : super(repaint: fade);
 
   final ui.Image? old;
   final ui.Image? now;
   final Animation<double> fade;
   final bool solid;
   final BoxFit fit;
+  final ArtDraw? draw;
+  final Color? oldTone;
+  final Color? tone;
 
   @override
   void paint(Canvas canvas, Size size) {
     final t = Curves.fastOutSlowIn.transform(fade.value);
-    if (old != null && t < 1) _draw(canvas, size, old!, solid ? 1 : 1 - t * t);
-    if (now != null) _draw(canvas, size, now!, t);
+    if (old != null && t < 1) _draw(canvas, size, old!, oldTone, solid ? 1 : 1 - t * t);
+    if (now != null) _draw(canvas, size, now!, tone, t);
   }
 
-  void _draw(Canvas canvas, Size size, ui.Image image, double alpha) {
+  void _draw(Canvas canvas, Size size, ui.Image image, Color? tone, double alpha) {
     if (alpha <= 0) return;
+    if (draw != null) return draw!(canvas, image, tone, alpha);
     final whole = Size(image.width.toDouble(), image.height.toDouble());
     final fitted = applyBoxFit(fit, whole, size);
     final source = Alignment.center.inscribe(fitted.source, Offset.zero & whole);
@@ -274,5 +336,5 @@ class _FadePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_FadePainter old) => old.old != this.old || old.now != now || old.solid != solid;
+  bool shouldRepaint(_FadePainter old) => old.old != this.old || old.now != now || old.solid != solid || old.draw != draw;
 }

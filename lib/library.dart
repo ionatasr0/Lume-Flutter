@@ -163,7 +163,13 @@ class Library {
 
   static Future<void> setAutoRest(bool on) => _channel.invokeMethod<void>('setAutoRest', {'on': on});
 
-  static Future<void> hideStatusBar(bool on) => _channel.invokeMethod<void>('hideStatusBar', {'on': on}).catchError((Object _) {});
+  /// O descanso no jeito para tela AMOLED.
+  static Future<bool> amoledRest() async => await _channel.invokeMethod<bool>('amoledRest').catchError((Object _) => false) ?? false;
+
+  static Future<void> setAmoledRest(bool on) => _channel.invokeMethod<void>('setAmoledRest', {'on': on});
+
+  /// Com [buttons], também os botões do Android embaixo.
+  static Future<void> hideBars(bool on, {bool buttons = false}) => _channel.invokeMethod<void>('hideBars', {'on': on, 'buttons': buttons}).catchError((Object _) {});
 
   static Future<String> report() async => await _channel.invokeMethod<String>('report') ?? '';
 }

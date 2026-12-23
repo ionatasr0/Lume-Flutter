@@ -76,13 +76,21 @@ class SettingsScreen extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: DecoratedBox(
               decoration: BoxDecoration(color: c.surface, borderRadius: Corner.card, border: c.light ? Border.all(color: c.line) : null),
-              child: ValueListenableBuilder(
-                valueListenable: Rest.auto,
-                builder: (context, on, _) => SwitchRow('Descanso automático', 'Depois de 8 segundos sem toque', on, Rest.setAuto),
+              child: Column(
+                children: [
+                  ValueListenableBuilder(
+                    valueListenable: Rest.auto,
+                    builder: (context, on, _) => SwitchRow('Descanso automático', 'Depois de 8 segundos sem toque', on, Rest.setAuto),
+                  ),
+                  ValueListenableBuilder(
+                    valueListenable: Rest.amoled,
+                    builder: (context, on, _) => SwitchRow('Descanso para tela AMOLED', 'Fundo preto, que escurece e muda de lugar', on, Rest.setAmoled),
+                  ),
+                ],
               ),
             ),
           ),
-          note('No descanso ficam só a capa, o nome, a barra e o verso, e a tela não apaga enquanto a música toca. Desligado, só a lua do player entra nele.'),
+          note('No descanso ficam só a capa, o nome, a barra e o verso, e a tela não apaga enquanto a música toca. Desligado, só a lua do player entra nele.\n\nNo jeito AMOLED, os pontos pretos ficam apagados e nada fica muito tempo no mesmo lugar, para poupar bateria e a tela. Em tela LCD não faz diferença.'),
           group('Biblioteca'),
           ListenableBuilder(
             listenable: store,

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -16,9 +17,13 @@ import 'slide.dart';
 /// Aqui moram as regras de quando entra e sai. O desenho segue [progress], de 0 (normal) a 1.
 class Rest extends ChangeNotifier {
   Rest(TickerProvider vsync, {required this.player, required this.slide, required this.queue})
-      : progress = AnimationController(vsync: vsync, duration: const Duration(milliseconds: 620), reverseDuration: const Duration(milliseconds: 420)) {
+      : _vsync = vsync,
+        progress = AnimationController(vsync: vsync, duration: const Duration(milliseconds: 620), reverseDuration: const Duration(milliseconds: 420)) {
     _watched = Listenable.merge([player, slide, queue, auto])..addListener(_check);
-    progress.addStatusListener((_) => _settle());
+    progress.addStatusListener((s) {
+      if (s.isDismissed) _shade.value = 0;
+      _settle();
+    });
     GestureBinding.instance.pointerRouter.addGlobalRoute(_touched);
     _life = AppLifecycleListener(onHide: () => _set(() => _awake = false), onShow: () => _set(() => _awake = true));
   }
@@ -33,10 +38,79 @@ class Rest extends ChangeNotifier {
     Library.setAutoRest(on);
   }
 
+  /// Tela AMOLED: fundo apagado, escurece depois de um tempo e nada para no mesmo lugar.
+  static final amoled = ValueNotifier(false);
+
+  static void setAmoled(bool on) {
+    amoled.value = on;
+    Library.setAmoledRest(on);
+  }
+
+  /// As barras do Android estão escondidas por aqui.
+  static final barsHidden = ValueNotifier(false);
+
   final LumePlayer player;
   final Slide slide;
   final Slide queue;
   final AnimationController progress;
+  final TickerProvider _vsync;
+
+  /// Quanto já escureceu, de 0 a 1.
+  late final _shade = AnimationController(vsync: _vsync, duration: const Duration(seconds: 12));
+  late final _glide = AnimationController(vsync: _vsync, duration: const Duration(seconds: 5), value: 1);
+  late final Listenable care = Listenable.merge([progress, _shade, _glide]);
+  Timer? _step;
+
+  /// Quanto tempo com tudo aceso, e de quanto em quanto tempo as coisas andam.
+  static const bright = Duration(seconds: 60);
+  static const stay = Duration(seconds: 50);
+
+  /// Os lugares, espalhados: x e y da tela toda, e a altura da capa no espaço dela. De -1 a 1.
+  static const _spots = [(0.0, 0.0, 0.0), (0.7, -0.5, 0.8), (-0.8, 0.6, -0.6), (0.3, 1.0, 0.3), (-0.4, -1.0, -1.0), (1.0, 0.3, 0.55), (-1.0, -0.2, -0.3), (0.5, 0.7, 1.0), (-0.2, -0.7, -0.8)];
+
+  /// Segue de onde o último descanso parou: quem descansa sempre pouco também varia.
+  static int _spot = 0;
+  int _from = 0;
+
+  /// A escuridão por cima de tudo.
+  double get shade => 0.5 * Curves.easeInOut.transform(_shade.value) * progress.value;
+
+  ({double x, double y, double cover}) get drift {
+    if (!amoled.value) return (x: 0, y: 0, cover: 0);
+    final t = Curves.easeInOut.transform(_glide.value);
+    final a = _spots[_from], b = _spots[_spot];
+    final on = Curves.easeInOutCubic.transform(progress.value);
+    return (x: ui.lerpDouble(a.$1, b.$1, t)! * on, y: ui.lerpDouble(a.$2, b.$2, t)! * on, cover: ui.lerpDouble(a.$3, b.$3, t)! * on);
+  }
+
+  void _move() {
+    _from = _spot;
+    _spot = (_spot + 1) % _spots.length;
+    _still ? _glide.value = 1 : _glide.forward(from: 0);
+  }
+
+  void _protect() {
+    if (!amoled.value) return;
+    // Já começa noutro lugar que o do último descanso.
+    _from = _spot = (_spot + 1) % _spots.length;
+    _glide.value = 1;
+    _step = Timer.periodic(stay, (_) => _move());
+    _dim = Timer(bright, _shade.forward);
+  }
+
+  Timer? _dim;
+
+  void _unprotect() {
+    _step?.cancel();
+    _dim?.cancel();
+    _shade.stop();
+  }
+
+  void _bars(bool hide) {
+    barsHidden.value = hide;
+    Library.hideBars(hide, buttons: amoled.value);
+  }
+
   late final Listenable _watched;
   late final AppLifecycleListener _life;
 
@@ -107,7 +181,8 @@ class Rest extends ChangeNotifier {
     if (on || !ready) return;
     on = blocking = true;
     LyricsLink.keepScreenOn(this, true);
-    Library.hideStatusBar(true);
+    _bars(true);
+    _protect();
     notifyListeners();
     _run(1);
   }
@@ -116,7 +191,8 @@ class Rest extends ChangeNotifier {
     if (!on) return;
     on = false;
     LyricsLink.keepScreenOn(this, false);
-    Library.hideStatusBar(false);
+    _bars(false);
+    _unprotect();
     notifyListeners();
     _run(0);
   }
@@ -148,8 +224,11 @@ class Rest extends ChangeNotifier {
     _life.dispose();
     if (on) {
       LyricsLink.keepScreenOn(this, false);
-      Library.hideStatusBar(false);
+      _bars(false);
     }
+    _unprotect();
+    _shade.dispose();
+    _glide.dispose();
     progress.dispose();
     super.dispose();
   }
@@ -184,7 +263,13 @@ class _RestGuardState extends State<RestGuard> {
                 button: true,
                 label: 'Sair do descanso',
                 onTap: widget.rest.leave,
-                child: const Listener(behavior: HitTestBehavior.opaque, child: SizedBox.expand()),
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  child: AnimatedBuilder(
+                    animation: widget.rest.care,
+                    builder: (context, _) => SizedBox.expand(child: widget.rest.shade == 0 ? null : ColoredBox(color: Colors.black.withValues(alpha: widget.rest.shade))),
+                  ),
+                ),
               )
             : const SizedBox.shrink(),
       );
@@ -219,8 +304,8 @@ class Fold extends StatelessWidget {
       );
 }
 
-/// A barra de status some no descanso, mas o conteúdo não pode subir para o lugar dela: o recuo de
-/// cima fica no maior valor já visto para este tamanho de janela.
+/// As barras do Android somem no descanso, mas o conteúdo não pode ir para o lugar delas: enquanto
+/// estão escondidas, e até voltarem, valem os recuos de antes.
 class SteadyInsets extends StatefulWidget {
   const SteadyInsets({super.key, required this.child});
 
@@ -232,15 +317,45 @@ class SteadyInsets extends StatefulWidget {
 
 class _SteadyInsetsState extends State<SteadyInsets> {
   Size? _size;
-  double _top = 0;
+  EdgeInsets _known = EdgeInsets.zero;
+  bool _hold = false;
+  Timer? _back;
+
+  @override
+  void initState() {
+    super.initState();
+    Rest.barsHidden.addListener(_changed);
+  }
+
+  void _changed() {
+    _back?.cancel();
+    if (Rest.barsHidden.value) {
+      _hold = true;
+    } else {
+      // Se a barra não voltar do mesmo tamanho (a navegação mudou, por exemplo), vale o que o Android diz.
+      _back = Timer(const Duration(seconds: 1), () => setState(() => _hold = false));
+    }
+  }
+
+  @override
+  void dispose() {
+    _back?.cancel();
+    Rest.barsHidden.removeListener(_changed);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final data = MediaQuery.of(context);
-    _top = data.size == _size ? max(_top, data.viewPadding.top) : data.viewPadding.top;
+    if (!_hold || data.size != _size) _known = data.viewPadding;
     _size = data.size;
+    final top = max(_known.top, data.viewPadding.top), bottom = max(_known.bottom, data.viewPadding.bottom);
     return MediaQuery(
-      data: data.copyWith(padding: data.padding.copyWith(top: _top), viewPadding: data.viewPadding.copyWith(top: _top)),
+      data: data.copyWith(
+        viewPadding: data.viewPadding.copyWith(top: top, bottom: bottom),
+        // Com o teclado aberto o recuo de baixo é mesmo zero.
+        padding: data.padding.copyWith(top: top, bottom: data.viewInsets.bottom > 0 ? data.padding.bottom : bottom),
+      ),
       child: widget.child,
     );
   }

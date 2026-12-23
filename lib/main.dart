@@ -23,6 +23,7 @@ Future<void> main() async {
   await (
     Look.load(),
     Library.autoRest().then((on) => Rest.auto.value = on),
+    Library.amoledRest().then((on) => Rest.amoled.value = on),
     Library.looseScroll().then((on) => Lab.looseScroll.value = on),
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]),
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),

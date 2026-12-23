@@ -17,6 +17,7 @@ import 'motion.dart';
 import 'player.dart';
 import 'playlist_dialogs.dart';
 import 'rest.dart';
+import 'rest_glow.dart';
 import 'shell.dart';
 import 'slide.dart';
 import 'song.dart';
@@ -151,6 +152,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   _Pane _pane = _Pane.player;
   int _way = 1;
   late final _feed = LyricsFeed(widget.player);
+  final _place = CoverPlace();
 
   Animation<double> get _rest => widget.rest.progress;
 
@@ -189,7 +191,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// O fundo atrás da barra de cima, escurecido até o texto branco ter leitura folgada.
   static Color _veilOf(Color? tone) {
     if (tone == null) return Colors.black;
-    final tinted = Color.alphaBlend(const Color(0xFF1E211E).withValues(alpha: 0.4), tone);
+    final tinted = Color.alphaBlend(Colors.black.withValues(alpha: 0.3), tone);
     final lum = tinted.computeLuminance();
     if (lum <= 0.05) return tinted;
     double darker(double v) {
@@ -240,7 +242,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Color(0x611E211E), Color(0x99000000), Color(0xED000000)],
+                    colors: [Color(0x4D000000), Color(0x99000000), Color(0xED000000)],
                   ),
                 ),
               ),
@@ -267,7 +269,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ),
         DragDown(
           slide: widget.slide,
-          child: Column(
+          child: _Drifting(
+            rest: widget.rest,
+            child: Column(
             children: [
               // Só a parte de cima troca de painel: a barra de tempo e os botões ficam no lugar.
               Expanded(
@@ -308,14 +312,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
             ],
           ),
+          ),
         ),
       ],
     );
   }
 
   Widget _coverPane(BuildContext context, Song song) => CustomMultiChildLayout(
-        delegate: _CoverLayout(_rest, MediaQuery.viewPaddingOf(context).top, PlayerScreen.coverTop(context), PlayerScreen.coverSize(context)),
+        delegate: _CoverLayout(widget.rest, _place, MediaQuery.viewPaddingOf(context).top, PlayerScreen.coverTop(context), PlayerScreen.coverSize(context)),
         children: [
+          LayoutId(
+            id: _Part.glow,
+            child: AnimatedBuilder(
+              animation: _rest,
+              builder: (context, _) => _rest.value == 0
+                  ? const SizedBox.expand()
+                  : Opacity(opacity: Curves.easeInOut.transform(_rest.value), child: RestGlow(song: song, place: _place, amoled: Rest.amoled.value)),
+            ),
+          ),
           LayoutId(
             id: _Part.cover,
             child: Landing(slide: widget.slide, spots: widget.spots, big: true, child: RepaintBoundary(child: _RestingCover(song: song, rest: _rest))),
@@ -467,32 +481,58 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
 }
 
-enum _Part { cover, title }
+/// No jeito AMOLED, a tela inteira anda uns pontos de vez em quando.
+class _Drifting extends StatelessWidget {
+  const _Drifting({required this.rest, required this.child});
+
+  final Rest rest;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: rest.care,
+        child: child,
+        builder: (context, child) {
+          final d = rest.drift;
+          return Transform.translate(offset: Offset(10 * d.x, 12 * d.y), child: child);
+        },
+      );
+}
+
+enum _Part { glow, cover, title }
 
 /// O nome fica no meio do que sobra embaixo da capa; se não couber, sobe por cima da borda dissolvida
 /// dela. No descanso, encosta na barra de tempo e a capa vai para o meio do espaço de cima.
 class _CoverLayout extends MultiChildLayoutDelegate {
-  _CoverLayout(this.rest, this.inset, this.top, this.cover) : super(relayout: rest);
+  _CoverLayout(this.rest, this.place, this.inset, this.top, this.cover) : super(relayout: rest.care);
 
-  final Animation<double> rest;
+  final Rest rest;
+  final CoverPlace place;
   final double inset;
   final double top;
   final Size cover;
 
   @override
   void performLayout(Size size) {
-    final t = Curves.easeInOutCubic.transform(rest.value);
+    final t = Curves.easeInOutCubic.transform(rest.progress.value);
     final title = layoutChild(_Part.title, BoxConstraints(minWidth: size.width, maxWidth: size.width));
     final low = size.height - title.height;
     final under = top + cover.height;
     final titleTop = lerpDouble(min(under + (size.height - under - title.height) / 2, low), low, t)!;
     final room = max(low - 20 - inset, 80.0);
-    final side = min(size.width, room);
+    // No jeito AMOLED a capa passeia: menor que a tela para não ser cortada, e solta na altura.
+    final loose = Rest.amoled.value;
+    final side = loose ? min(size.width - 28, room - 24) : min(size.width, room);
+    final free = (room - side) / 2;
     final rect = Rect.lerp(
       Rect.fromLTWH(0, top, cover.width, cover.height),
-      Rect.fromLTWH((size.width - side) / 2, inset + (room - side) / 2, side, side),
+      Rect.fromLTWH((size.width - side) / 2, inset + free + (loose ? max(0, free - 12) * rest.drift.cover : 0), side, side),
       t,
     )!;
+    place
+      ..cover = rect
+      ..title = titleTop;
+    layoutChild(_Part.glow, BoxConstraints.tight(size));
     layoutChild(_Part.cover, BoxConstraints.tight(rect.size));
     positionChild(_Part.cover, rect.topLeft);
     positionChild(_Part.title, Offset(0, titleTop));

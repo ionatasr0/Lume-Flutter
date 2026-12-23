@@ -172,12 +172,19 @@ class MainActivity : FlutterActivity() {
                     prefs.edit().putBoolean("auto_rest", call.argument<Boolean>("on") == true).apply()
                     result.success(null)
                 }
-                "hideStatusBar" -> {
+                "amoledRest" -> result.success(prefs.getBoolean("amoled_rest", false))
+                "setAmoledRest" -> {
+                    prefs.edit().putBoolean("amoled_rest", call.argument<Boolean>("on") == true).apply()
+                    result.success(null)
+                }
+                "hideBars" -> {
                     WindowCompat.getInsetsController(window, window.decorView).run {
                         // Puxar da borda ainda mostra a barra por um instante.
                         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                        val bar = WindowInsetsCompat.Type.statusBars()
-                        if (call.argument<Boolean>("on") == true) hide(bar) else show(bar)
+                        val on = call.argument<Boolean>("on") == true
+                        if (on && call.argument<Boolean>("buttons") == true) hide(WindowInsetsCompat.Type.systemBars())
+                        else if (on) hide(WindowInsetsCompat.Type.statusBars())
+                        else show(WindowInsetsCompat.Type.systemBars())
                     }
                     result.success(null)
                 }
