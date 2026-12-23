@@ -153,9 +153,15 @@ class _TracksScreenState extends State<TracksScreen> with SingleTickerProviderSt
                           MainAction('Tocar', Glyphs.play, () => play(0)),
                           const SizedBox(width: 8),
                           Btn(Glyphs.shuffle, 'Aleatório', () => widget.player.playSongs(songs, shuffle: true, from: from), bg: context.c.surface2),
-                          const Spacer(),
-                          Builder(
-                            builder: (context) => TextAction('Organizar', () => organizeMenu(context, columns: () => Look.now.columns, onColumns: (n) => Look.now.change(columns: n)), glyph: columns == 1 ? Glyphs.rows : Glyphs.grid),
+                          // Com zoom e letra no máximo, encolhe em vez de passar da borda.
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Builder(
+                                builder: (context) => TextAction('Organizar', () => organizeMenu(context, columns: () => Look.now.columns, onColumns: (n) => Look.now.change(columns: n)), glyph: columns == 1 ? Glyphs.rows : Glyphs.grid),
+                              ),
+                            ),
                           ),
                         ],
                       ),

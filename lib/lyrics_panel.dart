@@ -1,9 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import 'icons.dart';
 import 'lyrics.dart';
+import 'lyrics_feed.dart';
 import 'lyrics_view.dart';
 import 'menu.dart';
 import 'player.dart';
@@ -13,10 +12,11 @@ import 'widgets.dart';
 
 /// As letras dentro do player. O lado Kotlin busca (online primeiro) e escolhe; aqui se mostra.
 class LyricsPanel extends StatefulWidget {
-  const LyricsPanel({super.key, required this.player, required this.song});
+  const LyricsPanel({super.key, required this.player, required this.song, required this.feed});
 
   final LumePlayer player;
   final Song song;
+  final LyricsFeed feed;
 
   @override
   State<LyricsPanel> createState() => _LyricsPanelState();
@@ -26,24 +26,20 @@ class _LyricsPanelState extends State<LyricsPanel> {
   /// "Depois" vale até fechar o app.
   static bool _later = false;
 
-  late final StreamSubscription<int> _arrivals;
   LyricsAnswer? _answer;
-  bool _loading = true;
   bool _visible = false;
   bool _asking = false;
-  int _request = 0;
-  Object? _loadedFor;
 
   LyricsConfig get _config => LyricsLink.config.value;
 
   @override
   void initState() {
     super.initState();
-    LyricsLink.config.addListener(_changed);
-    // A busca online demorou e ficou a letra do arquivo: quando a online chega, troca.
-    _arrivals = LyricsLink.arrived.listen((id) {
-      if (id == widget.song.id) _load(quiet: true);
-    });
+    widget.feed.addListener(_changed);
+    _answer = widget.feed.answerFor(widget.song.id);
+    // Sem letra da última vez: pode ter aparecido um arquivo desde então.
+    if (_answer != null && _answer!.lyrics == null) widget.feed.load(quiet: true);
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _offerOnline() : null);
   }
 
   @override
@@ -53,55 +49,36 @@ class _LyricsPanelState extends State<LyricsPanel> {
     if (visible == _visible) return;
     _visible = visible;
     // Com a letra à vista, a tela não apaga sozinha.
-    LyricsLink.keepScreenOn(visible);
-    _refresh();
+    LyricsLink.keepScreenOn(this, visible);
   }
 
   @override
   void didUpdateWidget(LyricsPanel old) {
     super.didUpdateWidget(old);
-    _refresh();
+    _answer = widget.feed.answerFor(widget.song.id);
   }
 
   @override
   void dispose() {
-    if (_visible) LyricsLink.keepScreenOn(false);
-    LyricsLink.config.removeListener(_changed);
-    _arrivals.cancel();
+    LyricsLink.keepScreenOn(this, false);
+    widget.feed.removeListener(_changed);
     super.dispose();
   }
 
   void _changed() {
-    setState(() {});
-    _refresh();
+    final answer = widget.feed.answerFor(widget.song.id);
+    final other = answer != _answer;
+    setState(() => _answer = answer);
+    if (other) _offerOnline();
   }
 
-  /// Só busca com o painel à vista, e quando mudou a música ou de onde a letra pode vir.
-  void _refresh() {
-    final key = (widget.song.id, _config.sources);
-    if (!_visible || key == _loadedFor) return;
-    final other = _loadedFor == null || (_loadedFor! as (int, Object)).$1 != widget.song.id;
-    _loadedFor = key;
-    if (other) _answer = null;
-    _load(quiet: !other);
-  }
-
-  Future<void> _load({bool quiet = false, bool force = false}) async {
-    final request = ++_request;
-    if (!quiet) _loading = true;
-    final answer = await LyricsLink.load(widget.song.id, force: force);
-    if (!mounted || request != _request) return;
-    setState(() {
-      _answer = answer;
-      _loading = false;
-    });
-    _offerOnline(answer);
-  }
+  Future<void> _load({bool quiet = false, bool force = false}) => widget.feed.load(quiet: quiet, force: force);
 
   /// Pergunta uma vez, só quando buscar online pode melhorar o que está na tela.
-  Future<void> _offerOnline(LyricsAnswer answer) async {
+  Future<void> _offerOnline() async {
+    final answer = _answer;
     final cfg = _config;
-    if (_asking || _later || cfg.asked || cfg.network || !cfg.online || !answer.couldImprove || !_visible) return;
+    if (answer == null || _asking || _later || cfg.asked || cfg.network || !cfg.online || !answer.couldImprove || !_visible) return;
     _asking = true;
     final c = context.c;
     final allow = await showDialog<bool>(
@@ -139,6 +116,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
   Widget build(BuildContext context) {
     final answer = _answer;
     final lyrics = answer?.lyrics;
+    final loading = widget.feed.loadingFor(widget.song.id);
     final synced = lyrics != null && lyrics.rows.isNotEmpty && _config.synced;
     return Stack(
       fit: StackFit.expand,
@@ -147,9 +125,9 @@ class _LyricsPanelState extends State<LyricsPanel> {
           duration: const Duration(milliseconds: 240),
           layoutBuilder: (now, before) => Stack(fit: StackFit.expand, children: [...before, ?now]),
           child: KeyedSubtree(
-            key: ValueKey((widget.song.id, lyrics?.source, synced, _loading && lyrics == null)),
+            key: ValueKey((widget.song.id, lyrics?.source, synced, loading && lyrics == null)),
             child: lyrics == null
-                ? _loading
+                ? loading
                     ? const _Searching()
                     : _none(context)
                 : synced

@@ -7,6 +7,7 @@ import 'look.dart';
 import 'lyrics.dart';
 import 'lyrics_settings.dart';
 import 'player.dart';
+import 'rest.dart';
 import 'shell.dart';
 import 'song.dart';
 import 'song_store.dart';
@@ -70,6 +71,18 @@ class SettingsScreen extends StatelessWidget {
             valueListenable: LyricsLink.config,
             builder: (context, cfg, _) => _Row(Glyphs.lyrics, 'Letras', cfg.summary, () => Shell.of(context).openPage('letras', const LyricsSettings())),
           ),
+          group('Player'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: c.surface, borderRadius: Corner.card, border: c.light ? Border.all(color: c.line) : null),
+              child: ValueListenableBuilder(
+                valueListenable: Rest.auto,
+                builder: (context, on, _) => SwitchRow('Descanso automático', 'Depois de 8 segundos sem toque', on, Rest.setAuto),
+              ),
+            ),
+          ),
+          note('No descanso ficam só a capa, o nome, a barra e o verso, e a tela não apaga enquanto a música toca. Desligado, só a lua do player entra nele.'),
           group('Biblioteca'),
           ListenableBuilder(
             listenable: store,

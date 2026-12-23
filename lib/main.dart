@@ -9,6 +9,7 @@ import 'look.dart';
 import 'lyrics.dart';
 import 'player.dart';
 import 'playlists.dart';
+import 'rest.dart';
 import 'shell.dart';
 import 'song_store.dart';
 import 'theme.dart';
@@ -21,6 +22,7 @@ Future<void> main() async {
   PaintingBinding.instance.imageCache.maximumSizeBytes = 28 << 20;
   await (
     Look.load(),
+    Library.autoRest().then((on) => Rest.auto.value = on),
     Library.looseScroll().then((on) => Lab.looseScroll.value = on),
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]),
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
@@ -57,7 +59,7 @@ class LumeApp extends StatelessWidget {
           snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
         ),
         // Trocar tema ou cor refaz só quem usa as cores.
-        builder: (context, child) => ListenableBuilder(listenable: Look.now, builder: (context, _) => Tinted(palette: Look.now.palette, child: child!)),
+        builder: (context, child) => SteadyInsets(child: ListenableBuilder(listenable: Look.now, builder: (context, _) => Tinted(palette: Look.now.palette, child: child!))),
         home: Shell(player: player, store: store),
       );
 }

@@ -131,6 +131,7 @@ abstract final class Glyphs {
   static final repeatOne = Glyph(['M17,2.5 l3,3 l-3,3', 'M4,11 V9.5 a4,4 0 0 1 4,-4 h12', 'M7,21.5 l-3,-3 l3,-3', 'M20,13 v1.5 a4,4 0 0 1 -4,4 H4', 'M11.5,10.5 l1,-0.8 v4.8']);
   static final heart = Glyph(['M12,20 s-7.5,-4.6 -7.5,-10 A4.3,4.3 0 0 1 12,7.4 A4.3,4.3 0 0 1 19.5,10 c0,5.4 -7.5,10 -7.5,10 Z']);
   static final heartFilled = Glyph([], fill: ['M12,20 s-7.5,-4.6 -7.5,-10 A4.3,4.3 0 0 1 12,7.4 A4.3,4.3 0 0 1 19.5,10 c0,5.4 -7.5,10 -7.5,10 Z']);
+  static final moon = Glyph(['M20,14.5 A8.5,8.5 0 0 1 9.5,4 A8.5,8.5 0 1 0 20,14.5 Z']);
   static final more = Glyph([], fill: ['O5,12,1.8', 'O12,12,1.8', 'O19,12,1.8']);
   static final moreVert = Glyph([], fill: ['O12,5,1.7', 'O12,12,1.7', 'O12,19,1.7']);
   static final back = Glyph(['M15,5 l-7,7 l7,7'], width: 2.2);

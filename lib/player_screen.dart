@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
@@ -8,11 +9,14 @@ import 'diary.dart';
 import 'flight.dart';
 import 'icons.dart';
 import 'labs_panel.dart';
+import 'lyrics_feed.dart';
+import 'lyrics_glimpse.dart';
 import 'lyrics_panel.dart';
 import 'menu.dart';
 import 'motion.dart';
 import 'player.dart';
 import 'playlist_dialogs.dart';
+import 'rest.dart';
 import 'shell.dart';
 import 'slide.dart';
 import 'song.dart';
@@ -38,11 +42,12 @@ enum _Pane {
 
 /// O player: a capa logo abaixo da barra de cima, dissolvida num fundo feito dela mesma, desfocado.
 class PlayerScreen extends StatefulWidget {
-  const PlayerScreen({super.key, required this.player, required this.slide, required this.spots});
+  const PlayerScreen({super.key, required this.player, required this.slide, required this.spots, required this.rest});
 
   final LumePlayer player;
   final Slide slide;
   final CoverSpots spots;
+  final Rest rest;
 
   /// Onde a capa começa: colada na barra de cima.
   static double coverTop(BuildContext context) => MediaQuery.viewPaddingOf(context).top + 40;
@@ -60,10 +65,11 @@ class PlayerScreen extends StatefulWidget {
 
 /// A barra de cima do player. Fica por cima da capa, também enquanto ela voa, e leva o player para baixo.
 class PlayerTopBar extends StatelessWidget {
-  const PlayerTopBar({super.key, required this.player, required this.slide, required this.openQueue});
+  const PlayerTopBar({super.key, required this.player, required this.slide, required this.rest, required this.openQueue});
 
   final LumePlayer player;
   final Slide slide;
+  final Animation<double> rest;
   final VoidCallback openQueue;
 
   @override
@@ -78,9 +84,9 @@ class PlayerTopBar extends StatelessWidget {
     return DragDown(
       slide: slide,
       child: AnimatedBuilder(
-        animation: slide.position,
-        // Só aparece quando a capa, no caminho dela, já passou por aqui.
-        builder: (context, child) => Opacity(opacity: ((slide.position.value - 0.6) / 0.35).clamp(0.0, 1.0), child: child),
+        animation: Listenable.merge([slide.position, rest]),
+        // Só aparece quando a capa, no caminho dela, já passou por aqui. No descanso, some.
+        builder: (context, child) => Opacity(opacity: ((slide.position.value - 0.6) / 0.35).clamp(0.0, 1.0) * max(0, 1 - rest.value * 1.8), child: child),
         child: RepaintBoundary(child: bar),
       ),
     );
@@ -144,11 +150,26 @@ class PlayerTopBar extends StatelessWidget {
 class _PlayerScreenState extends State<PlayerScreen> {
   _Pane _pane = _Pane.player;
   int _way = 1;
+  late final _feed = LyricsFeed(widget.player);
+
+  Animation<double> get _rest => widget.rest.progress;
 
   @override
   void initState() {
     super.initState();
     widget.spots.onBig = true;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _feed.visible = TickerMode.valuesOf(context).enabled;
+  }
+
+  @override
+  void dispose() {
+    _feed.dispose();
+    super.dispose();
   }
 
   Color _veil = Colors.black;
@@ -162,6 +183,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _pane = pane;
       widget.spots.onBig = pane == _Pane.player;
     });
+    widget.rest.onCover = pane == _Pane.player;
   }
 
   /// O fundo atrás da barra de cima, escurecido até o texto branco ter leitura folgada.
@@ -275,9 +297,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 padding: EdgeInsets.fromLTRB(24, 0, 24, padding.bottom),
                 child: Column(
                   children: [
-                    Enter(clock: clock, index: 1, distance: 30, child: Transport(player: player, song: song)),
-                    const SizedBox(height: 14),
-                    Enter(clock: clock, index: 3, distance: 30, child: _PaneBar(pane: _pane, onPick: _show)),
+                    Enter(clock: clock, index: 1, distance: 30, child: Transport(player: player, song: song, rest: _rest)),
+                    Fold(
+                      _rest,
+                      child: Padding(padding: const EdgeInsets.only(top: 14), child: Enter(clock: clock, index: 3, distance: 30, child: _PaneBar(pane: _pane, onPick: _show))),
+                    ),
                     const SizedBox(height: 14),
                   ],
                 ),
@@ -289,17 +313,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  Widget _coverPane(BuildContext context, Song song) => Column(
+  Widget _coverPane(BuildContext context, Song song) => CustomMultiChildLayout(
+        delegate: _CoverLayout(_rest, MediaQuery.viewPaddingOf(context).top, PlayerScreen.coverTop(context), PlayerScreen.coverSize(context)),
         children: [
-          SizedBox(height: PlayerScreen.coverTop(context)),
-          SizedBox.fromSize(
-            size: PlayerScreen.coverSize(context),
-            child: Landing(slide: widget.slide, spots: widget.spots, big: true, child: RepaintBoundary(child: ArtFader(song: song, load: Artwork.cover, duration: const Duration(milliseconds: 420)))),
+          LayoutId(
+            id: _Part.cover,
+            child: Landing(slide: widget.slide, spots: widget.spots, big: true, child: RepaintBoundary(child: _RestingCover(song: song, rest: _rest))),
           ),
-          Expanded(
+          LayoutId(
+            id: _Part.title,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Center(child: Enter(clock: widget.slide.clock, distance: 30, child: _titleBlock(context, song))),
+              child: Enter(clock: widget.slide.clock, distance: 30, child: _titleBlock(context, song)),
             ),
           ),
         ],
@@ -330,7 +355,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           ),
           Expanded(
             child: pane == _Pane.letras
-                ? LyricsPanel(player: widget.player, song: song)
+                ? LyricsPanel(player: widget.player, song: song, feed: _feed)
                 : PlayerLabs(player: widget.player),
           ),
         ],
@@ -370,21 +395,30 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
               ),
             ),
-            const SizedBox(width: 4),
-            _titleButtons(context, song),
+            Fold(_rest, sideways: true, child: Padding(padding: const EdgeInsets.only(left: 4), child: _titleButtons(context, song, moon: true))),
           ],
         ),
         if (widget.player.error != null)
           Padding(padding: const EdgeInsets.only(top: 6), child: Text(widget.player.error!, maxLines: 2, overflow: TextOverflow.ellipsis, style: c.small.copyWith(color: const Color(0xFFFFB4AB)))),
+        LyricsGlimpse(player: widget.player, song: song, feed: _feed, rest: _rest, onOpen: () => _show(_Pane.letras)),
       ],
     );
   }
 
-  /// Coração e ⋯: o desenho deles encosta na margem do texto, como o resto da tela.
-  Widget _titleButtons(BuildContext context, Song song) => Transform.translate(
+  /// A lua (só com a capa grande), coração e ⋯: o desenho deles encosta na margem do texto, como o resto da tela.
+  Widget _titleButtons(BuildContext context, Song song, {bool moon = false}) => Transform.translate(
         offset: const Offset(10, 0),
         child: Row(
           children: [
+            if (moon)
+              Btn(
+                Glyphs.moon,
+                'Modo de descanso',
+                () => widget.player.playing ? widget.rest.enter() : say(context, 'O descanso entra com a música tocando'),
+                size: 48,
+                iconSize: 22,
+                color: widget.player.playing ? null : _on(0.4),
+              ),
             ValueListenableBuilder(
               valueListenable: widget.player.favorites,
               builder: (context, favorites, _) {
@@ -431,6 +465,101 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+}
+
+enum _Part { cover, title }
+
+/// O nome fica no meio do que sobra embaixo da capa; se não couber, sobe por cima da borda dissolvida
+/// dela. No descanso, encosta na barra de tempo e a capa vai para o meio do espaço de cima.
+class _CoverLayout extends MultiChildLayoutDelegate {
+  _CoverLayout(this.rest, this.inset, this.top, this.cover) : super(relayout: rest);
+
+  final Animation<double> rest;
+  final double inset;
+  final double top;
+  final Size cover;
+
+  @override
+  void performLayout(Size size) {
+    final t = Curves.easeInOutCubic.transform(rest.value);
+    final title = layoutChild(_Part.title, BoxConstraints(minWidth: size.width, maxWidth: size.width));
+    final low = size.height - title.height;
+    final under = top + cover.height;
+    final titleTop = lerpDouble(min(under + (size.height - under - title.height) / 2, low), low, t)!;
+    final room = max(low - 20 - inset, 80.0);
+    final side = min(size.width, room);
+    final rect = Rect.lerp(
+      Rect.fromLTWH(0, top, cover.width, cover.height),
+      Rect.fromLTWH((size.width - side) / 2, inset + (room - side) / 2, side, side),
+      t,
+    )!;
+    layoutChild(_Part.cover, BoxConstraints.tight(rect.size));
+    positionChild(_Part.cover, rect.topLeft);
+    positionChild(_Part.title, Offset(0, titleTop));
+  }
+
+  @override
+  bool shouldRelayout(_CoverLayout old) => old.inset != inset || old.top != top || old.cover != cover;
+}
+
+/// A capa de sempre, com as bordas dissolvidas; no descanso, a inteira e nítida surge por cima dela.
+class _RestingCover extends StatefulWidget {
+  const _RestingCover({required this.song, required this.rest});
+
+  final Song song;
+  final Animation<double> rest;
+
+  @override
+  State<_RestingCover> createState() => _RestingCoverState();
+}
+
+class _RestingCoverState extends State<_RestingCover> with SingleTickerProviderStateMixin {
+  /// A inteira só é aberta quando precisa; até ela chegar, a de sempre fica.
+  late final _arrived = AnimationController(vsync: this, duration: const Duration(milliseconds: 240));
+
+  @override
+  void initState() {
+    super.initState();
+    widget.rest.addStatusListener(_left);
+  }
+
+  void _left(AnimationStatus status) {
+    if (status.isDismissed) _arrived.value = 0;
+  }
+
+  @override
+  void dispose() {
+    widget.rest.removeStatusListener(_left);
+    _arrived.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final soft = ArtFader(song: widget.song, load: Artwork.cover, duration: const Duration(milliseconds: 420));
+    final whole = ArtFader(song: widget.song, load: Artwork.whole, duration: const Duration(milliseconds: 420), fit: BoxFit.contain, onShown: (_) => _arrived.forward());
+    return AnimatedBuilder(
+      animation: Listenable.merge([widget.rest, _arrived]),
+      builder: (context, _) {
+        final resting = widget.rest.value > 0;
+        final t = min(widget.rest.value, _arrived.value);
+        return LayoutBuilder(
+          builder: (context, box) => Stack(
+            fit: StackFit.expand,
+            children: [
+              // Só sai quando a inteira já cobre tudo: capa que não é quadrada deixa faixas dos lados.
+              Opacity(opacity: 1 - ((t - 0.6) / 0.4).clamp(0.0, 1.0), child: soft),
+              if (resting)
+                Opacity(
+                  opacity: Curves.easeIn.transform(t),
+                  child: OverflowBox(minWidth: box.maxWidth, maxWidth: box.maxWidth, minHeight: box.maxWidth, maxHeight: box.maxWidth, child: whole),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// Timer para dormir, dentro do menu ⋯.
@@ -544,21 +673,20 @@ class SoundLine extends StatelessWidget {
 
 /// Linha do som, barra de tempo e os cinco botões.
 class Transport extends StatelessWidget {
-  const Transport({super.key, required this.player, required this.song});
+  const Transport({super.key, required this.player, required this.song, required this.rest});
 
   final LumePlayer player;
   final Song song;
+  final Animation<double> rest;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     return Column(
       children: [
-        const SizedBox(height: 4),
-        SoundLine(player: player, song: song),
-        SeekBar(player: player, song: song),
-        const SizedBox(height: 8),
-        Row(
+        Fold(rest, child: Padding(padding: const EdgeInsets.only(top: 4), child: SoundLine(player: player, song: song))),
+        SeekBar(player: player, song: song, rest: rest),
+        Fold(rest, child: Padding(padding: const EdgeInsets.only(top: 8), child: _Snug(width: 288, child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Btn(Glyphs.shuffle, player.shuffled ? 'Aleatório, ligado' : 'Aleatório, desligado', player.toggleShuffle, size: 48, iconSize: 22, color: player.shuffled ? c.accent : _warm),
@@ -583,21 +711,37 @@ class Transport extends StatelessWidget {
               color: player.loop == Loop.off ? _warm : c.accent,
             ),
           ],
-        ),
+        )))),
       ],
     );
   }
 }
 
+/// Com a tela no zoom máximo, os botões encolhem juntos em vez de passar da borda.
+class _Snug extends StatelessWidget {
+  const _Snug({required this.width, required this.child});
+
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) => FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: max(width, box.maxWidth), child: child)),
+      );
+}
+
 /// Um fio até onde a música tocou e uma bolinha que cresce enquanto o dedo arrasta.
 class SeekBar extends StatefulWidget {
-  const SeekBar({super.key, required this.player, required this.song, this.small = false});
+  const SeekBar({super.key, required this.player, required this.song, this.small = false, this.rest = kAlwaysDismissedAnimation});
 
   final LumePlayer player;
   final Song song;
 
   /// A da janelinha: mais baixa, com as cores do tema e o tempo total à direita.
   final bool small;
+
+  /// No descanso ficam só o fio e o quanto já tocou.
+  final Animation<double> rest;
 
   @override
   State<SeekBar> createState() => _SeekBarState();
@@ -675,14 +819,19 @@ class _SeekBarState extends State<SeekBar> with SingleTickerProviderStateMixin {
                   onHorizontalDragEnd: (_) => _commit(),
                   onHorizontalDragCancel: _commit,
                   child: RepaintBoundary(
-                    child: CustomPaint(size: Size(box.maxWidth, small ? 28 : 36), painter: _SeekPainter(value, _grow, small ? c.text.withValues(alpha: 0.2) : _on(0.22), small ? c.accentOnBg : c.accent, c.text)),
+                    child: CustomPaint(size: Size(box.maxWidth, small ? 28 : 36), painter: _SeekPainter(value, _grow, widget.rest, small ? c.text.withValues(alpha: 0.2) : _on(0.22), small ? c.accentOnBg : c.accent, c.text)),
                   ),
                 ),
               ),
-              SizedBox(height: small ? 0 : 4),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [Text(clock(shown), style: numbers), Text(small ? clock(total) : '−${clock(total - shown)}', style: numbers)],
+              Fold(
+                widget.rest,
+                child: Padding(
+                  padding: EdgeInsets.only(top: small ? 0 : 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [Text(clock(shown), style: numbers), Text(small ? clock(total) : '−${clock(total - shown)}', style: numbers)],
+                  ),
+                ),
               ),
             ],
           );
@@ -693,17 +842,19 @@ class _SeekBarState extends State<SeekBar> with SingleTickerProviderStateMixin {
 }
 
 class _SeekPainter extends CustomPainter {
-  _SeekPainter(this.value, this.grow, this.track, this.active, this.thumb) : super(repaint: grow);
+  _SeekPainter(this.value, this.grow, this.rest, this.track, this.active, this.thumb) : super(repaint: Listenable.merge([grow, rest]));
 
   final double value;
   final Animation<double> grow;
+  final Animation<double> rest;
   final Color track;
   final Color active;
   final Color thumb;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final r = 7 + 3 * grow.value;
+    final thumbs = 1 - rest.value;
+    final r = (7 + 3 * grow.value) * thumbs;
     final h = 4 + 2 * grow.value;
     final width = size.width - 2 * r;
     final y = size.height / 2;
@@ -711,7 +862,7 @@ class _SeekPainter extends CustomPainter {
         canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(r, y - h / 2, w, h), Radius.circular(h / 2)), Paint()..color = color);
     line(width, track);
     line(width * value, active);
-    canvas.drawCircle(Offset(r + width * value, y), r, Paint()..color = thumb);
+    if (thumbs > 0) canvas.drawCircle(Offset(r + width * value, y), r, Paint()..color = thumb);
   }
 
   @override

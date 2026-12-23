@@ -45,9 +45,6 @@ class SyncedLyrics extends StatefulWidget {
 }
 
 class _SyncedLyricsState extends State<SyncedLyrics> with SingleTickerProviderStateMixin {
-  /// O verso acende um tiquinho antes da voz.
-  static const _early = 150;
-
   final _scroll = ScrollController();
   final _clock = ValueNotifier(0);
   final _heat = ValueNotifier(0.0);
@@ -95,7 +92,7 @@ class _SyncedLyricsState extends State<SyncedLyrics> with SingleTickerProviderSt
       },
     );
     _clock.value = widget.player.position.inMilliseconds;
-    _active = widget.lyrics.rowAt(_clock.value + _early);
+    _active = widget.lyrics.rowAt(_clock.value + Lyrics.early);
   }
 
   @override
@@ -109,7 +106,7 @@ class _SyncedLyricsState extends State<SyncedLyrics> with SingleTickerProviderSt
   void didUpdateWidget(SyncedLyrics old) {
     super.didUpdateWidget(old);
     if (old.lyrics != widget.lyrics || old.config != widget.config) {
-      _active = widget.lyrics.rowAt(_clock.value + _early);
+      _active = widget.lyrics.rowAt(_clock.value + Lyrics.early);
       _singing = const {};
       _sync();
     }
@@ -170,8 +167,8 @@ class _SyncedLyricsState extends State<SyncedLyrics> with SingleTickerProviderSt
     if (now < _clock.value && _clock.value - now < 120) return;
     if ((now - _clock.value).abs() > 2000) _tracker = IntensityTracker();
     _clock.value = now;
-    final active = widget.lyrics.rowAt(now + _early);
-    final singing = {for (var i = max(0, active - 4); i < active; i++) if (_rows[i].backSings(now + _early)) i};
+    final active = widget.lyrics.rowAt(now + Lyrics.early);
+    final singing = {for (var i = max(0, active - 4); i < active; i++) if (_rows[i].backSings(now + Lyrics.early)) i};
     if (active == _active && singing.length == _singing.length && singing.containsAll(_singing)) return;
     final moved = active != _active;
     // Pode vir de um aviso do player no meio de uma montagem.

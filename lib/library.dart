@@ -158,6 +158,13 @@ class Library {
 
   static Future<void> setLooseScroll(bool on) => _channel.invokeMethod<void>('setLooseScroll', {'on': on});
 
+  /// O modo de descanso entra sozinho.
+  static Future<bool> autoRest() async => await _channel.invokeMethod<bool>('autoRest').catchError((Object _) => true) ?? true;
+
+  static Future<void> setAutoRest(bool on) => _channel.invokeMethod<void>('setAutoRest', {'on': on});
+
+  static Future<void> hideStatusBar(bool on) => _channel.invokeMethod<void>('hideStatusBar', {'on': on}).catchError((Object _) {});
+
   static Future<String> report() async => await _channel.invokeMethod<String>('report') ?? '';
 }
 

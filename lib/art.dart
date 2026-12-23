@@ -36,10 +36,14 @@ typedef Baked = ({int songId, ui.Image image, Color? tone});
 class Artwork {
   static final _covers = _Shelf(3);
   static final _heroes = _Shelf(2);
+  static final _wholes = _Shelf(2);
   static final _backdrops = _Shelf(6);
 
   /// Tamanho da capa do player em pixels de verdade; a tela informa antes de pedir.
   static Size coverSize = const Size(1080, 1080);
+
+  /// A capa inteira, nítida até a borda e na proporção dela, para o modo de descanso.
+  static Future<Baked> whole(Song song) => _wholes.get(_key(song), () => _bakeCover(song, Library.art(song, 1024), null, const [0, 1], const [_full, _full]));
 
   static Future<Baked> cover(Song song) =>
       _covers.get(_key(song), () => _bakeCover(song, Library.art(song, 1024), coverSize, const [0, 0.07, 0.7, 1], const [_clear, _full, _full, _clear]));
@@ -73,12 +77,16 @@ class Artwork {
     Library.forgetMosaics();
     _covers.clear();
     _heroes.clear();
+    _wholes.clear();
     _backdrops.clear();
   }
 
-  static Future<Baked> _bakeCover(Song song, Future<Uint8List?> loading, Size size, List<double> stops, List<Color> fade) async {
+  static Future<Baked> _bakeCover(Song song, Future<Uint8List?> loading, Size? wanted, List<double> stops, List<Color> fade) async {
     final bytes = await loading;
     final art = bytes == null ? null : await _open(bytes);
+    // Sem tamanho pedido, o da própria capa, até a largura da tela.
+    final own = art == null ? const Size.square(1024) : Size(art.width.toDouble(), art.height.toDouble());
+    final size = wanted ?? own * min(1, coverSize.width / own.longestSide);
     final image = await _record(size, (canvas) {
       final area = Offset.zero & size;
       canvas.saveLayer(area, Paint());
@@ -164,7 +172,7 @@ class _Shelf {
 /// Mostra a imagem pronta de uma faixa. Trocou a música, a nova surge por cima da antiga; enquanto
 /// ela não chega, a antiga fica.
 class ArtFader extends StatefulWidget {
-  const ArtFader({super.key, required this.song, required this.load, required this.duration, this.token, this.solid = false, this.appear = false, this.onShown});
+  const ArtFader({super.key, required this.song, required this.load, required this.duration, this.token, this.fit = BoxFit.cover, this.solid = false, this.appear = false, this.onShown});
 
   final Song song;
   final Future<Baked> Function(Song) load;
@@ -175,6 +183,8 @@ class ArtFader extends StatefulWidget {
 
   /// A primeira imagem também surge aos poucos, em vez de já estar lá.
   final bool appear;
+
+  final BoxFit fit;
 
   /// Imagem sem transparência: a antiga fica inteira embaixo até o fim, sem escurecer no meio.
   final bool solid;
@@ -229,16 +239,17 @@ class _ArtFaderState extends State<ArtFader> with SingleTickerProviderStateMixin
   }
 
   @override
-  Widget build(BuildContext context) => CustomPaint(size: Size.infinite, painter: _FadePainter(_old, _new, _fade, widget.solid));
+  Widget build(BuildContext context) => CustomPaint(size: Size.infinite, painter: _FadePainter(_old, _new, _fade, widget.solid, widget.fit));
 }
 
 class _FadePainter extends CustomPainter {
-  _FadePainter(this.old, this.now, this.fade, this.solid) : super(repaint: fade);
+  _FadePainter(this.old, this.now, this.fade, this.solid, this.fit) : super(repaint: fade);
 
   final ui.Image? old;
   final ui.Image? now;
   final Animation<double> fade;
   final bool solid;
+  final BoxFit fit;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -250,11 +261,12 @@ class _FadePainter extends CustomPainter {
   void _draw(Canvas canvas, Size size, ui.Image image, double alpha) {
     if (alpha <= 0) return;
     final whole = Size(image.width.toDouble(), image.height.toDouble());
-    final source = Alignment.center.inscribe(applyBoxFit(BoxFit.cover, whole, size).source, Offset.zero & whole);
+    final fitted = applyBoxFit(fit, whole, size);
+    final source = Alignment.center.inscribe(fitted.source, Offset.zero & whole);
     canvas.drawImageRect(
       image,
       source,
-      Offset.zero & size,
+      Alignment.center.inscribe(fitted.destination, Offset.zero & size),
       Paint()
         ..color = Color.fromRGBO(0, 0, 0, alpha)
         ..filterQuality = FilterQuality.low,

@@ -143,6 +143,9 @@ class Lyrics {
   final String originLabel;
   final bool wordTiming;
 
+  /// O verso acende um tiquinho antes da voz.
+  static const early = 150;
+
   bool get online => origin == 'Online';
 
   /// O último verso (ou pausa) que já começou em [t]; -1 antes do primeiro.
@@ -319,7 +322,14 @@ abstract final class LyricsLink {
   static Future<void> shift(int id, int ms) => _tell('shift', {'id': id, 'ms': ms});
   static Future<void> clearFile(int id) => _tell('clearFile', {'id': id});
   static Future<void> clearSaved() => _tell('clearSaved');
-  static Future<void> keepScreenOn(bool on) => _tell('keepOn', {'on': on});
+  static final _awake = <Object>{};
+
+  /// A tela não apaga enquanto alguém ([who]) pedir: um sair não desliga o pedido do outro.
+  static void keepScreenOn(Object who, bool on) {
+    final before = _awake.isNotEmpty;
+    on ? _awake.add(who) : _awake.remove(who);
+    if (_awake.isNotEmpty != before) _tell('keepOn', {'on': !before});
+  }
 
   static Future<bool> hasTrack(int id) async => await _calls.invokeMethod<bool>('hasTrack', {'id': id}).catchError((Object _) => false) ?? false;
 

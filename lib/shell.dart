@@ -19,6 +19,7 @@ import 'playlist_page.dart';
 import 'playlists.dart';
 import 'playlists_tab.dart';
 import 'queue_screen.dart';
+import 'rest.dart';
 import 'search_screen.dart';
 import 'slide.dart';
 import 'song_drag.dart';
@@ -62,6 +63,8 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
 
   /// O caminho da capa entre o miniplayer e o player.
   final spots = CoverSpots();
+
+  late final rest = Rest(this, player: widget.player, slide: playerSlide, queue: queueSlide);
 
   final pages = PageController();
   final tab = ValueNotifier(LumeTab.faixas);
@@ -108,6 +111,7 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.player.nowId.removeListener(_prepareArt);
+    rest.dispose();
     playerSlide.dispose();
     queueSlide.dispose();
     pages.dispose();
@@ -181,7 +185,9 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
   bool get _canLeave => !queueSlide.isOpen && !playerSlide.isOpen && _depth.count.value == 0 && tab.value == LumeTab.faixas;
 
   void _back() {
-    if (queueSlide.isOpen) {
+    if (rest.on) {
+      rest.leave();
+    } else if (queueSlide.isOpen) {
       queueSlide.close();
     } else if (playerSlide.isOpen) {
       playerSlide.close();
@@ -245,8 +251,8 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
                               slide: playerSlide,
                               spots: spots,
                               player: widget.player,
-                              top: Tinted(palette: Look.now.dark, child: PlayerTopBar(player: widget.player, slide: playerSlide, openQueue: queueSlide.open)),
-                              child: Tinted(palette: Look.now.dark, child: PlayerScreen(player: widget.player, slide: playerSlide, spots: spots)),
+                              top: Tinted(palette: Look.now.dark, child: PlayerTopBar(player: widget.player, slide: playerSlide, rest: rest.progress, openQueue: queueSlide.open)),
+                              child: Tinted(palette: Look.now.dark, child: PlayerScreen(player: widget.player, slide: playerSlide, spots: spots, rest: rest)),
                             ),
                             builder: (context, child) => Offstage(offstage: queueSlide.covering, child: TickerMode(enabled: !queueSlide.covering, child: child!)),
                           ),
@@ -254,6 +260,7 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
                         ],
                       ),
             ),
+            RestGuard(rest),
             SongDragLayer(songDrag),
           ],
         ),

@@ -10,6 +10,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.interbus.ondaplayer.data.HomeSort
 import com.interbus.ondaplayer.data.HomeView
 import com.interbus.ondaplayer.data.LibraryRepository
@@ -64,6 +68,10 @@ class MainActivity : FlutterActivity() {
         UserStore.init(this)
         OutputRoute.init(this)
         super.onCreate(savedInstanceState)
+        // Sem isto, ao esconder a barra de status o Android encolhe a janela e deixa uma faixa preta na câmera.
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+        }
         openPlayer = savedInstanceState == null && intent.getBooleanExtra(OPEN_PLAYER, false)
         // Pede a taxa mais alta da tela, na mesma resolução.
         val mode = window.decorView.display?.mode ?: @Suppress("DEPRECATION") windowManager.defaultDisplay.mode
@@ -157,6 +165,20 @@ class MainActivity : FlutterActivity() {
                 "looseScroll" -> result.success(prefs.getBoolean("loose_scroll", false))
                 "setLooseScroll" -> {
                     prefs.edit().putBoolean("loose_scroll", call.argument<Boolean>("on") == true).apply()
+                    result.success(null)
+                }
+                "autoRest" -> result.success(prefs.getBoolean("auto_rest", true))
+                "setAutoRest" -> {
+                    prefs.edit().putBoolean("auto_rest", call.argument<Boolean>("on") == true).apply()
+                    result.success(null)
+                }
+                "hideStatusBar" -> {
+                    WindowCompat.getInsetsController(window, window.decorView).run {
+                        // Puxar da borda ainda mostra a barra por um instante.
+                        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        val bar = WindowInsetsCompat.Type.statusBars()
+                        if (call.argument<Boolean>("on") == true) hide(bar) else show(bar)
+                    }
                     result.success(null)
                 }
                 else -> result.notImplemented()
