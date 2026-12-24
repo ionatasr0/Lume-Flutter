@@ -64,6 +64,9 @@ class Library {
   /// Lança [PlatformException] com o motivo; o código "desistiu" é o não na pergunta do Android.
   static Future<int?> moveFile(int id, String to, {bool copy = false}) => _channel.invokeMethod<int>(copy ? 'copyFile' : 'moveFile', {'id': id, 'to': to});
 
+  /// Apaga o arquivo do aparelho, para sempre. Falha como [moveFile].
+  static Future<void> deleteFile(int id) => _channel.invokeMethod<void>('deleteFile', {'id': id});
+
   /// Apaga uma cópia feita agora por [moveFile].
   static Future<void> undoCopy(int id) => _channel.invokeMethod<void>('undoCopy', {'id': id});
 

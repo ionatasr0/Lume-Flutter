@@ -253,6 +253,9 @@ void main() {
         case 'moveFile':
           sent.add(call);
           if (refuse) throw PlatformException(code: 'desistiu');
+        case 'deleteFile':
+          sent.add(call);
+          if (refuse) throw PlatformException(code: 'desistiu');
         case 'copyFile':
           sent.add(call);
           return 501;
@@ -2079,6 +2082,51 @@ void main() {
     await hand.up();
     await settle(tester);
     expect(drawer(tester).stop, DrawerStop.closed);
+  });
+
+  testWidgets('excluir a faixa do aparelho', (tester) async {
+    await open(tester);
+    shell(tester).openPlayer();
+    await settle(tester);
+    Iterable<Object?> deleted() => sent.where((c) => c.method == 'deleteFile').map((c) => (c.arguments as Map)['id']);
+    Future<void> ask() async {
+      await tester.tap(find.bySemanticsLabel('Mais opções').last);
+      await settle(tester);
+      await shot(tester, '160-menu-excluir');
+      await tester.ensureVisible(find.text('Excluir do aparelho'));
+      await tester.tap(find.text('Excluir do aparelho'));
+      await settle(tester);
+      expect(find.text('Excluir do aparelho?'), findsOneWidget);
+      expect(find.textContaining('Noite adentro”, de Marés'), findsOneWidget);
+    }
+
+    // Cancelar aqui nem chega ao Android.
+    await ask();
+    await shot(tester, '161-excluir');
+    await tester.tap(find.text('Cancelar'));
+    await settle(tester);
+    expect(deleted(), isEmpty);
+    // Não no aviso do Android: a música continua na lista.
+    refuse = true;
+    await ask();
+    await tester.tap(find.text('Excluir'));
+    await settle(tester);
+    expect(deleted(), [1]);
+    expect(find.text('Nada foi excluído.'), findsOneWidget);
+    expect(shell(tester).widget.store.songs.any((s) => s.id == 1), isTrue);
+    // Sim: a lista é lida de novo (as estantes usam posições, então outra ocupa o lugar) e, sem mais nada na fila, o player se fecha.
+    refuse = false;
+    await ask();
+    change = (shelves) => {...shelves, 'songs': [for (final s in shelves['songs']! as List) (s as Map)['id'] == 1 ? {...s, 'id': 900, 'title': 'Outra'} : s]};
+    await tester.tap(find.text('Excluir'));
+    player.apply({...playing, 'ids': Int64List(0), 'keys': Int32List(0), 'upcoming': Int32List(0), 'index': 0, 'playing': false});
+    await settle(tester);
+    expect(deleted(), [1, 1]);
+    expect(find.textContaining('foi excluída do aparelho'), findsOneWidget);
+    expect(shell(tester).widget.store.songs.any((s) => s.id == 1), isFalse);
+    expect(shell(tester).playerSlide.shown, isFalse);
+    expect(tester.takeException(), isNull);
+    await shot(tester, '162-excluida');
   });
 
   testWidgets('mover e copiar para outra pasta', (tester) async {

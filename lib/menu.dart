@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'delete_song.dart';
 import 'icons.dart';
 import 'move_sheet.dart';
 import 'player.dart';
@@ -384,6 +385,7 @@ void trackMenu(BuildContext anchor, LumePlayer player, Song song, {List<PageActi
             Navigator.pop(context);
             run();
           }),
+        deleteItem(context, shell, song),
       ],
     );
   });
@@ -400,6 +402,12 @@ List<Widget> fileItems(BuildContext context, ShellState shell, Song song) => [
         editSong(shell, song);
       }),
     ];
+
+/// Sempre a última do menu, longe do que se toca mais.
+Widget deleteItem(BuildContext context, ShellState shell, Song song) => MenuItem('Excluir do aparelho', Glyphs.trash, danger: true, () {
+      Navigator.pop(context);
+      deleteSong(shell, song);
+    });
 
 /// Um menu só com [actions].
 void pageMenu(BuildContext anchor, List<PageAction> actions) => showLumeMenu(

@@ -111,6 +111,7 @@ class MainActivity : FlutterActivity() {
                 "places" -> background(result) { files.places(call.argument<Number>("id")!!.toLong()) }
                 "moveFile" -> files.move(call.argument<Number>("id")!!.toLong(), call.argument<String>("to")!!, result)
                 "copyFile" -> files.copy(call.argument<Number>("id")!!.toLong(), call.argument<String>("to")!!, result)
+                "deleteFile" -> files.delete(call.argument<Number>("id")!!.toLong(), result)
                 "undoCopy" -> files.undoCopy(call.argument<Number>("id")!!.toLong(), result)
                 "permission" -> askPermission(result)
                 "songs" -> songs(result)

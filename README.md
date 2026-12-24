@@ -2,6 +2,8 @@
 
 Operação Beija-Flor 🐦: a interface do Lume refeita em Flutter, para testar fluidez e animações. O som é o do próprio Lume.
 
+Este código é a `main` do [Lume-Player](https://github.com/ionatasr0/Lume-Player). O app anterior, em Kotlin e Compose, está guardado lá na branch `arquivo/lume-kotlin`. O histórico da reescrita, passo a passo, está no [Lume-Flutter](https://github.com/ionatasr0/Lume-Flutter).
+
 - **Tela e estado:** Dart, em `lib/`
 - **Motor, fila, notificação e foco de áudio:** C++ e Kotlin copiados do Lume (veja [docs/MOTOR.md](docs/MOTOR.md))
 - **Ligação entre os dois:** `lib/player.dart` ↔ `PlayerBridge.kt`

@@ -1,8 +1,8 @@
 # De onde vem o motor
 
-Copiado de `ionatasr0/Lume-Player`, branch `main`, commit `d3ccef9`. O original não foi alterado.
+Copiado do Lume em Kotlin, commit `d3ccef9` de `ionatasr0/Lume-Player`, hoje na branch `arquivo/lume-kotlin`.
 
-A saída de áudio (AAudio) veio depois, da branch `claude/cool-goldberg-0tfygc` do Lume, commit `7d6cf6f`, que ainda não está na `main`: veja [SAIDA-AAUDIO.md](SAIDA-AAUDIO.md).
+A saída de áudio (AAudio) veio depois, da branch `claude/cool-goldberg-0tfygc` do Lume, commit `7d6cf6f`, que não entrou na `main` em Kotlin: veja [SAIDA-AAUDIO.md](SAIDA-AAUDIO.md).
 
 | Aqui (`android_overlay/`) | No Lume (`app/src/main/`) |
 |---|---|

@@ -408,6 +408,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             }),
             ...fileItems(context, shell, song),
             ...placeItems(context, shell, song),
+            deleteItem(context, shell, song),
           ],
         ],
       ),

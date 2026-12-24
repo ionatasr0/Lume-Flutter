@@ -1,16 +1,20 @@
 package com.jonatas.lume_mini
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.os.Build
 import android.provider.MediaStore
 import com.interbus.ondaplayer.data.LibraryRepository
 import com.interbus.ondaplayer.data.LibraryState
+import com.interbus.ondaplayer.data.UserStore
+import com.interbus.ondaplayer.playback.Playback
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executor
 
-/** "Mover de pasta" no player. O próprio Android pede a confirmação quando o arquivo é de outro app. */
+/** Mover, copiar e excluir o arquivo de uma música. O próprio Android pede a confirmação. */
 class FileMover(private val activity: Activity, private val worker: Executor) {
-    private var asking: Triple<Long, String, MethodChannel.Result>? = null
+    /** A pergunta que está na tela: quem espera a resposta e o que fazer se for sim. */
+    private var asking: Pair<MethodChannel.Result, () -> Unit>? = null
 
     /** Só as cópias feitas aqui podem ser desfeitas. */
     private val copies = HashSet<Long>()
@@ -45,10 +49,28 @@ class FileMover(private val activity: Activity, private val worker: Executor) {
 
     private fun ask(id: Long, to: String, result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < 30 || asking != null) return result.error("lume", "O Android não deixou mover o arquivo.", null)
-        asking = Triple(id, to, result)
+        confirm(result, { MediaStore.createWriteRequest(activity.contentResolver, listOf(AudioFiles.uri(id))) }) {
+            worker.execute { answer(result, runCatching { AudioFiles.move(activity, id, to) }.exceptionOrNull()) }
+        }
+    }
+
+    /** Apaga o arquivo do aparelho. Quem apaga é o Android, depois do sim; aqui a faixa só sai de onde estava. */
+    fun delete(id: Long, result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < 30) return result.error("lume", "Excluir arquivos precisa do Android 11 ou mais novo.", null)
+        if (asking != null) return result.error("lume", "O Android ainda espera outra resposta.", null)
+        confirm(result, { MediaStore.createDeleteRequest(activity.contentResolver, listOf(AudioFiles.uri(id))) }) {
+            Playback.removeEverywhere(id)
+            val data = UserStore.data.value
+            if (id in data.favorites) UserStore.toggleFavorite(id)
+            data.playlists.filter { id in it.trackIds }.forEach { UserStore.removeFromPlaylist(it.id, id) }
+            result.success(null)
+        }
+    }
+
+    private fun confirm(result: MethodChannel.Result, request: () -> PendingIntent, yes: () -> Unit) {
+        asking = result to yes
         try {
-            val request = MediaStore.createWriteRequest(activity.contentResolver, listOf(AudioFiles.uri(id)))
-            activity.startIntentSenderForResult(request.intentSender, ASK, null, 0, 0, 0)
+            activity.startIntentSenderForResult(request().intentSender, ASK, null, 0, 0, 0)
         } catch (e: Exception) {
             asking = null
             answer(result, e)
@@ -57,10 +79,10 @@ class FileMover(private val activity: Activity, private val worker: Executor) {
 
     fun onAnswer(request: Int, code: Int): Boolean {
         if (request != ASK) return false
-        val (id, to, result) = asking ?: return true
+        val (result, yes) = asking ?: return true
         asking = null
         if (code != Activity.RESULT_OK) result.error("desistiu", null, null)
-        else worker.execute { answer(result, runCatching { AudioFiles.move(activity, id, to) }.exceptionOrNull()) }
+        else yes()
         return true
     }
 
