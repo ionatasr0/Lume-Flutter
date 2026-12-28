@@ -24,7 +24,12 @@ bool Mp4Demuxer::open(Source* src, std::string* error) {
     codec = t.codec; objectType = t.objectType; config = t.config;
     channels = t.channels; sampleRate = t.rate; sampleSize = t.bits; timescale = t.timescale;
 
-    // tabela de amostras: stsc + stco + stsz
+    // tabela de amostras: stsc + stco + stsz (ou as dos fragmentos)
+    const bool fragmented = !fragSamples_.empty() && t.stsc.empty();
+    if (fragmented) {
+        for (auto& f : fragSamples_) samples.push_back({f.first, f.second});
+        t.stts = fragStts_;
+    } else {
     uint32_t n = t.fixedSize ? t.count : (uint32_t)t.sizes.size();
     if (n == 0 || t.chunkOffsets.empty() || t.stsc.empty()) { *error = "M4A sem amostras"; return false; }
     samples.reserve(n);
@@ -41,6 +46,7 @@ bool Mp4Demuxer::open(Source* src, std::string* error) {
                 off += sz;
             }
         }
+    }
     }
     if (samples.empty()) { *error = "M4A sem amostras"; return false; }
 
@@ -111,6 +117,13 @@ bool Mp4Demuxer::parseBoxes(int64_t start, int64_t end, int depth) {
         if (size < (uint64_t)hdr || pos + (int64_t)size > end + 8) break;  // tolera última caixa truncada
         int64_t bodyStart = pos + hdr, bodyEnd = std::min<int64_t>(pos + (int64_t)size, end);
         switch (type) {
+            case fourcc("moof"): parseMoof(pos, bodyStart, bodyEnd); break;
+            case fourcc("trex"): {
+                uint8_t b[24]; src_->seek(bodyStart);
+                if (src_->readFully(b, 24)) trex_.push_back({be32(b + 4), be32(b + 12), be32(b + 16)});
+                break;
+            }
+            case fourcc("mvex"):
             case fourcc("moov"): case fourcc("udta"): case fourcc("ilst"):
                 parseBoxes(bodyStart, bodyEnd, depth + 1);
                 break;
@@ -164,6 +177,11 @@ bool Mp4Demuxer::parseTrak(int64_t start, int64_t end) {
             case fourcc("mdia"): case fourcc("minf"): case fourcc("stbl"): case fourcc("edts"):
                 parseTrak(bs, be);
                 break;
+            case fourcc("tkhd"): {
+                auto b = body(24);
+                if (b.size() >= 24) t_.id = b[0] == 1 ? be32(&b[20]) : be32(&b[12]);
+                break;
+            }
             case fourcc("hdlr"): {
                 auto b = body(12);
                 if (b.size() >= 12 && be32(&b[8]) == fourcc("soun")) t_.audio = true;
@@ -246,6 +264,69 @@ bool Mp4Demuxer::parseTrak(int64_t start, int64_t end) {
         pos += (int64_t)size;
     }
     return true;
+}
+
+void Mp4Demuxer::parseMoof(int64_t moofStart, int64_t start, int64_t end) {
+    int64_t dataEnd = moofStart;
+    for (int64_t pos = start; pos + 8 <= end;) {
+        uint8_t h[8]; src_->seek(pos);
+        if (!src_->readFully(h, 8)) break;
+        const int64_t size = be32(h);
+        if (size < 8 || pos + size > end) break;
+        if (be32(h + 4) == fourcc("traf")) parseTraf(moofStart, pos + 8, pos + size, dataEnd);
+        pos += size;
+    }
+}
+
+void Mp4Demuxer::parseTraf(int64_t moofStart, int64_t start, int64_t end, int64_t& dataEnd) {
+    bool mine = false;
+    int64_t base = dataEnd, next = dataEnd;
+    uint32_t defDuration = 0, defSize = 0;
+    for (int64_t pos = start; pos + 8 <= end;) {
+        uint8_t h[8]; src_->seek(pos);
+        if (!src_->readFully(h, 8)) break;
+        const int64_t size = be32(h);
+        const uint32_t type = be32(h + 4);
+        if (size < 8 || pos + size > end) break;
+        std::vector<uint8_t> b((size_t)std::min<int64_t>(size - 8, 4 << 20));
+        if (!src_->readFully(b.data(), (int64_t)b.size())) break;
+        pos += size;
+        if (b.size() < 8) continue;
+        const uint32_t flags = be32(b.data()) & 0xFFFFFF;
+        size_t p = 4;
+        auto u32 = [&] { uint32_t v = p + 4 <= b.size() ? be32(&b[p]) : 0; p += 4; return v; };
+        if (type == fourcc("tfhd")) {
+            const uint32_t id = u32();
+            mine = haveAudio_ && id == t_.id;
+            for (auto& x : trex_) if (x.track == id) { defDuration = x.duration; defSize = x.size; }
+            if (flags & 0x01) { const uint64_t hi = u32(); base = (int64_t)(hi << 32 | u32()); }
+            else if (flags & 0x020000) base = moofStart;
+            next = base;
+            if (flags & 0x02) u32();
+            if (flags & 0x08) defDuration = u32();
+            if (flags & 0x10) defSize = u32();
+        } else if (type == fourcc("trun")) {
+            const uint32_t count = u32();
+            if (flags & 0x01) next = base + (int32_t)u32();
+            if (flags & 0x04) u32();
+            const size_t each = 4u * (!!(flags & 0x100) + !!(flags & 0x200) + !!(flags & 0x400) + !!(flags & 0x800));
+            for (uint32_t i = 0; i < count && p + each <= b.size() && fragSamples_.size() < (4u << 20); i++) {
+                const uint32_t duration = (flags & 0x100) ? u32() : defDuration;
+                const uint32_t bytes = (flags & 0x200) ? u32() : defSize;
+                if (flags & 0x400) u32();
+                if (flags & 0x800) u32();
+                // Arquivo cortado no meio do download: para na última amostra inteira.
+                if (!bytes || next < 0 || next + bytes > src_->size()) break;
+                if (mine) {
+                    fragSamples_.push_back({next, bytes});
+                    if (!fragStts_.empty() && fragStts_.back().second == duration) fragStts_.back().first++;
+                    else fragStts_.push_back({1, duration});
+                }
+                next += bytes;
+            }
+        }
+    }
+    dataEnd = next;
 }
 
 bool Mp4Demuxer::parseStsd(int64_t start, int64_t end) {

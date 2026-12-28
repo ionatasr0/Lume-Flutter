@@ -33,6 +33,13 @@ private:
     bool parseTrak(int64_t start, int64_t end);
     bool parseStsd(int64_t start, int64_t end);
     void parseEsds(const std::vector<uint8_t>& b);
+    // M4A fragmentado (DASH): as amostras vêm em caixas 'moof', não na 'moov'.
+    void parseMoof(int64_t moofStart, int64_t start, int64_t end);
+    void parseTraf(int64_t moofStart, int64_t start, int64_t end, int64_t& dataEnd);
+    struct Trex { uint32_t track = 0, duration = 0, size = 0; };
+    std::vector<Trex> trex_;
+    std::vector<std::pair<uint32_t, uint32_t>> fragStts_;
+    std::vector<std::pair<int64_t, uint32_t>> fragSamples_;
     void parseItunSmpb(int64_t start, int64_t end);
 
     Source* src_ = nullptr;
@@ -44,6 +51,7 @@ private:
 
     // tabelas da faixa sendo lida
     struct Track {
+        uint32_t id = 0;
         bool audio = false;
         uint32_t codec = 0, timescale = 0;
         int channels = 0, rate = 0, bits = 0, objectType = 0;
