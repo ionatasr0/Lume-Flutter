@@ -9,4 +9,5 @@ cxx=$(find "$ANDROID_HOME/ndk" -name x86_64-linux-android26-clang++ | sort | tai
 ls test/PullTest.cpp engine/*.cpp dsp/*.cpp decoders/*.cpp decoders/opus/*.cpp |
   xargs -P "$(nproc)" -I{} sh -c '"$cxx" -std=c++17 -O2 -w -c "$1" -o "$tmp/$(echo "$1" | tr / _).o"' _ {}
 "$cxx" -static "$tmp"/*.o -o "$tmp/pull"
-"$tmp/pull"
+# O Android não tem /tmp: sem isto o teste não acha onde criar arquivo.
+TMPDIR="$tmp" "$tmp/pull"
