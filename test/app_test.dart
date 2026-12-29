@@ -2091,66 +2091,93 @@ void main() {
     expect(find.text('Detalhe, 0 dB'), findsOneWidget);
   });
 
-  testWidgets('Labs: equalizador em tela cheia, com as 32 barras', (tester) async {
+  testWidgets('Labs: equalizador em tela cheia, com puxadores do tamanho do dedo', (tester) async {
     await openLabs(tester, 'Equalização');
-    final asked = <Object?>[];
-    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'SystemChrome.setPreferredOrientations' || call.method == 'SystemChrome.setEnabledSystemUIMode') asked.add(call.arguments);
-      return null;
-    });
     await reach(tester, find.text('Tela cheia'));
     await tester.tap(find.text('Tela cheia'));
     await settle(tester);
-    expect(asked, [['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'], 'SystemUiMode.immersiveSticky']);
-    // Numa janela dividida o Android não gira: em pé também precisa funcionar.
-    expect(find.byType(Band), findsNWidgets(32));
     expect(tester.takeException(), isNull);
-    await shot(tester, '76-labs-eq-cheia-em-pe');
-    tester.view.physicalSize = const Size(2408, 1080);
-    tester.view.padding = const FakeViewPadding(left: 80);
-    await settle(tester);
-    expect(tester.takeException(), isNull);
-    expect(find.byType(Band), findsNWidgets(32));
-    LabsLink.useEq(LabsLink.presets.firstWhere((p) => p.name == 'Subgraves'));
-    await settle(tester);
-    await shot(tester, '77-labs-eq-cheia');
-
-    // Só a barra arrastada muda, até o fim da escala.
-    final before = labs().curve;
-    final bar = tester.getRect(find.byType(Band).at(20));
-    final hand = await tester.startGesture(bar.center);
-    for (var i = 0; i < 20; i++) {
-      await hand.moveBy(const Offset(0, 10));
-      await tester.pump(const Duration(milliseconds: 16));
+    final bars = find.descendant(of: find.byType(FullEq), matching: find.byType(Band));
+    expect(bars, findsNWidgets(10));
+    for (final e in bars.evaluate()) {
+      expect(e.size!.width, greaterThan(32));
+      expect(e.size!.height, greaterThan(330));
     }
+    await tester.tap(find.descendant(of: find.byType(FullEq), matching: find.text('Subgraves')));
+    await settle(tester);
+    expect(lastSet()['preset'], 'Subgraves');
+    await shot(tester, '76-labs-eq-cheia');
+
+    // Pegar no puxador, mesmo na beirada, não muda nada; o valor anda junto com o dedo.
+    final bar = tester.getRect(bars.at(5));
+    final step = (bar.height - 68) / 24;
+    final before = labs().curve;
+    final hand = await tester.startGesture(bar.center + const Offset(0, 24));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(labs().curve, before);
+    await hand.moveBy(const Offset(0, 20));
+    await hand.moveBy(Offset(0, step * 4));
+    await tester.pump();
+    expect(labs().curve[18], -4);
     await hand.up();
     await settle(tester);
-    expect(labs().curve[20], -12);
-    expect([for (var i = 0; i < 32; i++) if (labs().curve[i] != before[i]) i], [20]);
-    await tester.tap(find.bySemanticsLabel('Aumentar'));
+    expect(find.text('1 kHz, −4 dB'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Aumentar').last);
     await settle(tester);
-    expect(labs().curve[20], -11);
-    await tester.tap(find.text('Básico').last);
-    await settle(tester);
-    expect(find.byType(Band), findsNWidgets(5));
+    expect(labs().curve[18], -3);
+
+    // Nas 32 as barras não encolhem: rolam para o lado, e arrastar de lado não mexe em nenhuma.
     await tester.tap(find.text('32 bandas').last);
+    await settle(tester);
+    await shot(tester, '77-labs-eq-cheia-32');
+    expect(tester.getSize(bars.first).width, 48);
+    final still = labs().curve;
+    await tester.drag(bars.at(2), const Offset(-2000, 0));
+    await settle(tester);
+    expect(labs().curve, still);
+    expect(find.bySemanticsLabel('20 kHz').hitTestable(), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('20 kHz'));
+    await settle(tester);
+    expect(find.text('20 kHz, 0 dB'), findsOneWidget);
+
+    // Deitado.
+    tester.view.physicalSize = const Size(2408, 1080);
+    tester.view.padding = const FakeViewPadding(left: 80, top: 63, bottom: 63);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('10 bandas'));
+    await settle(tester);
+    expect(bars, findsNWidgets(10));
+    await shot(tester, '78-labs-eq-cheia-deitado');
+    // Janela dividida, baixinha, com letra grande.
+    tester.view.physicalSize = const Size(1080, 1100);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(1080, 2408);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    await shot(tester, '79-labs-eq-cheia-letra-grande');
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
     await settle(tester);
 
     // Travado, nada muda.
-    await tester.tap(find.bySemanticsLabel('Travar'));
+    await tester.tap(find.bySemanticsLabel('Travar').last);
     await settle(tester);
     final locked = labs().curve;
-    await tester.drag(find.byType(Band).at(3), const Offset(0, 80), warnIfMissed: false);
-    await tester.tap(find.bySemanticsLabel('Diminuir'), warnIfMissed: false);
+    await tester.drag(bars.at(3), const Offset(0, 80), warnIfMissed: false);
+    await tester.tap(find.bySemanticsLabel('Diminuir').last, warnIfMissed: false);
     await settle(tester);
     expect(labs().curve, locked);
-
-    asked.clear();
+    await tester.tap(find.bySemanticsLabel('Travado').last);
+    await tester.tap(find.descendant(of: find.byType(FullEq), matching: find.bySemanticsLabel('Salvar como preset')));
+    await settle(tester);
+    expect(find.text('Meu EQ 1'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
     await tester.binding.handlePopRoute();
     await settle(tester);
     expect(find.byType(FullEq), findsNothing);
-    expect(asked, [['DeviceOrientation.portraitUp', 'DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'], 'SystemUiMode.edgeToEdge']);
-    messenger.setMockMethodCallHandler(SystemChannels.platform, null);
   });
 
   testWidgets('Labs: equalizador travado, nada muda ao tocar', (tester) async {

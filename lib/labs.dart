@@ -84,6 +84,8 @@ typedef Eq = ({String name, List<double> gains});
 /// Os jeitos de ver a mesma curva. Cada barra é um dos 32 pontos dela.
 enum EqView {
   basic('Básico', 'Cinco barras com nome. Bom para começar.', [5, 11, 17, 24, 29], ['']),
+  /// Só na tela cheia: uma barra por oitava.
+  ten('10 bandas', '', [2, 5, 8, 11, 14, 18, 21, 24, 27, 30], ['']),
   sixteen('16 bandas', 'O mesmo som, com mais detalhe. Escolha uma parte da curva.', [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31], ['Graves e corpo', 'Voz e agudos']),
   all('32 bandas', 'Ajuste fino. Escolha uma parte da curva e mexa em 8 barras por vez.', [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, //
@@ -96,14 +98,16 @@ enum EqView {
   final List<int> points;
   final List<String> parts;
 
-  /// Nunca mais de 8 barras na tela.
+  /// As barras de uma parte, no máximo 8; a tela cheia mostra [points] inteiro.
   List<int> bars(int part) => this == basic ? points : points.sublist(part * 8, part * 8 + 8);
 
   static const _names = ['Fundo', 'Grave', 'Voz', 'Detalhe', 'Brilho'];
-  String name(int point) => this == basic ? _names[points.indexOf(point)] : hertz(eqHertz[point]);
+  /// Os nomes de sempre das dez oitavas; cada barra leva a oitava dela inteira.
+  static const _octaves = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
+  String name(int point) => switch (this) { basic => _names[points.indexOf(point)], ten => _octaves[points.indexOf(point)], _ => hertz(eqHertz[point]) };
   String fullName(int point) {
-    final hz = eqHertz[point];
-    return this == basic ? name(point) : hz >= 1000 ? '${hertz(hz).replaceFirst('k', '')} kHz' : '${hertz(hz)} Hz';
+    final short = name(point);
+    return this == basic ? short : short.endsWith('k') ? '${short.replaceFirst('k', '')} kHz' : '$short Hz';
   }
 
   /// Põe [db] num ponto. O que muda se espalha até as barras vizinhas deste jeito de ver e soma com a curva

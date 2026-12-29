@@ -234,7 +234,7 @@ class _EdgeTrack extends RoundedRectSliderTrackShape {
 
 /// Uma barra de −12 a +12 dB. Arraste para cima ou para baixo; toque duplo zera.
 class Band extends StatefulWidget {
-  const Band({super.key, required this.name, required this.gain, required this.onChange, required this.onTouch, this.enabled = true, this.chosen = false});
+  const Band({super.key, required this.name, required this.gain, required this.onChange, required this.onTouch, this.enabled = true, this.chosen = false, this.fader = false});
 
   final String name;
   final double gain;
@@ -245,19 +245,28 @@ class Band extends StatefulWidget {
   final bool enabled;
   final bool chosen;
 
+  /// Puxador grande, do tamanho do dedo. Pegar nele não muda o valor: só arrastar muda.
+  final bool fader;
+
   @override
   State<Band> createState() => _BandState();
 }
 
 class _BandState extends State<Band> {
-  /// Metade da bolinha; menor quando as barras ficam estreitas, para uma não cobrir a outra.
-  static double _edge(Size size) => min(11, size.width / 2 - 1);
+  /// Do meio do puxador até a ponta dele.
+  static double _edge(bool fader) => fader ? 34 : 11;
   bool _held = false;
 
+  /// A que distância do meio do puxador o dedo pegou.
+  double _grip = 0;
+  bool _onKnob = false;
+
   double _at(double y) {
-    final edge = _edge(context.size!);
-    return (12 - ((y - edge) / (context.size!.height - 2 * edge)).clamp(0.0, 1.0) * 24).roundToDouble();
+    final edge = _edge(widget.fader);
+    return (12 - ((y - _grip - edge) / (context.size!.height - 2 * edge)).clamp(0.0, 1.0) * 24).roundToDouble();
   }
+
+  double _fromKnob(double y) => y - (context.size!.height / 2 - widget.gain / 24 * (context.size!.height - 2 * _edge(widget.fader)));
 
   void _hold(bool on) => setState(() => _held = on);
 
@@ -281,7 +290,10 @@ class _BandState extends State<Band> {
         behavior: HitTestBehavior.opaque,
         onDoubleTap: () => w.onChange(0),
         onTapDown: (_) => w.onTouch(),
-        onVerticalDragStart: (_) {
+        onVerticalDragDown: (d) => _onKnob = w.fader && _fromKnob(d.localPosition.dy).abs() <= _edge(true),
+        onVerticalDragStart: (d) {
+          // O dedo já andou um pouco até valer como arrasto: conta daqui, para o valor não pular.
+          _grip = _onKnob ? _fromKnob(d.localPosition.dy) : 0;
           _hold(true);
           w.onTouch();
         },
@@ -293,7 +305,7 @@ class _BandState extends State<Band> {
           tween: Tween<double>(end: w.gain),
           duration: _held ? Duration.zero : Motion.time(260),
           curve: Curves.fastOutSlowIn,
-          builder: (context, gain, _) => CustomPaint(size: Size.infinite, painter: _BandPainter(gain, c, enabled: w.enabled, chosen: w.chosen)),
+          builder: (context, gain, _) => CustomPaint(size: Size.infinite, painter: _BandPainter(gain, c, enabled: w.enabled, chosen: w.chosen, fader: w.fader)),
         ),
       ),
     );
@@ -301,16 +313,17 @@ class _BandState extends State<Band> {
 }
 
 class _BandPainter extends CustomPainter {
-  _BandPainter(this.gain, this.c, {required this.enabled, required this.chosen});
+  _BandPainter(this.gain, this.c, {required this.enabled, required this.chosen, required this.fader});
 
   final double gain;
   final Palette c;
   final bool enabled;
   final bool chosen;
+  final bool fader;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final edge = _BandState._edge(size);
+    final edge = _BandState._edge(fader);
     final x = size.width / 2;
     final mid = size.height / 2;
     final y = mid - gain / 24 * (size.height - 2 * edge);
@@ -320,11 +333,26 @@ class _BandPainter extends CustomPainter {
         canvas.drawRRect(RRect.fromLTRBR(x - 2, top, x + 2, bottom, const Radius.circular(2)), paint..color = color);
     rail(edge, size.height - edge, c.surface3);
     rail(min(y, mid), max(y, mid), color);
-    canvas.drawCircle(Offset(x, y), edge, paint..color = enabled && chosen ? c.text : color);
+    if (!fader) {
+      canvas.drawCircle(Offset(x, y), edge, paint..color = enabled && chosen ? c.text : color);
+      return;
+    }
+    final half = min(22.0, size.width / 2 - 2);
+    final knob = RRect.fromLTRBR(x - half, y - edge + 2, x + half, y + edge - 2, Radius.circular(half));
+    final full = enabled && chosen;
+    canvas.drawRRect(knob, paint..color = full ? c.accent : c.surface3);
+    canvas.drawRRect(
+      knob.deflate(1),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = full ? c.accent : color,
+    );
+    canvas.drawRRect(RRect.fromLTRBR(x - half * 0.55, y - 1.5, x + half * 0.55, y + 1.5, const Radius.circular(1.5)), paint..color = full ? c.accentInk : color);
   }
 
   @override
-  bool shouldRepaint(_BandPainter old) => old.gain != gain || old.c != c || old.enabled != enabled || old.chosen != chosen;
+  bool shouldRepaint(_BandPainter old) => old.gain != gain || old.c != c || old.enabled != enabled || old.chosen != chosen || old.fader != fader;
 }
 
 /// O desenho de uma curva. Com [zone], a parte escolhida (de 0 a 1) fica destacada.

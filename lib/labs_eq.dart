@@ -63,7 +63,7 @@ class _EqPageState extends State<EqPage> {
                   _Curve(_view, _part, on: on),
                   if (_view != EqView.basic) Padding(padding: const EdgeInsets.only(top: 6), child: _Parts(_view, _part, _open)),
                   const SizedBox(height: 14),
-                  Dim(locked, child: EqBars(_view, _view.bars(_part), _chosen, (i) => setState(() => _chosen = i), on: on)),
+                  Dim(locked, child: _Bars(_view, _view.bars(_part), _chosen, (i) => setState(() => _chosen = i), on: on)),
                 ],
               ),
             );
@@ -71,7 +71,7 @@ class _EqPageState extends State<EqPage> {
           _Fine(_view, _chosen),
           SettingsRow(
             'Tela cheia',
-            'Deitado, com todas as barras de uma vez.',
+            'Barras grandes, da tela inteira.',
             trailing: Drawn(Glyphs.expand, size: 22, color: context.c.accentOnBg),
             onTap: () => openFullEq(context),
           ),
@@ -127,10 +127,11 @@ class _Header extends StatelessWidget {
 }
 
 class EqViews extends StatelessWidget {
-  const EqViews(this.now, this.onPick, {super.key});
+  const EqViews(this.now, this.onPick, {super.key, this.of = const [EqView.basic, EqView.sixteen, EqView.all]});
 
   final EqView now;
   final ValueChanged<EqView> onPick;
+  final List<EqView> of;
 
   @override
   Widget build(BuildContext context) {
@@ -141,7 +142,7 @@ class EqViews extends StatelessWidget {
       child: Row(
         spacing: 4,
         children: [
-          for (final v in EqView.values)
+          for (final v in of)
             Expanded(
               child: Semantics(
                 selected: v == now,
@@ -225,17 +226,14 @@ class _Parts extends StatelessWidget {
   }
 }
 
-class EqBars extends StatelessWidget {
-  const EqBars(this.view, this.bars, this.chosen, this.onChoose, {super.key, required this.on, this.tall = false});
+class _Bars extends StatelessWidget {
+  const _Bars(this.view, this.bars, this.chosen, this.onChoose, {required this.on});
 
   final EqView view;
   final List<int> bars;
   final int chosen;
   final ValueChanged<int> onChoose;
   final bool on;
-
-  /// Ocupa toda a altura que tiver.
-  final bool tall;
 
   @override
   Widget build(BuildContext context) {
@@ -248,20 +246,17 @@ class EqBars extends StatelessWidget {
             child: Pick((l) => l.curve[i], (context, gain) {
               final color = i == chosen ? c.text : c.muted;
               // Letra grande no Android não pode juntar os números de barras vizinhas.
-              Widget fit(String text, TextStyle style) {
-                final fitted = FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, style: style));
-                // Com muitas barras, a altura é fixa: número encolhido não desalinha a barra dele das outras.
-                return tall ? Container(height: 20, padding: const EdgeInsets.symmetric(horizontal: 1), alignment: Alignment.center, child: fitted) : fitted;
-              }
-
-              final band = Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Band(name: view.fullName(i), gain: gain, onChange: (db) => LabsLink.setBar(view, i, db), onTouch: () => onChoose(i), enabled: on, chosen: i == chosen),
-              );
+              Widget fit(String text, TextStyle style) => FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, style: style));
               return Column(
                 children: [
                   fit(decibels(gain), c.button.weight(600).copyWith(fontSize: 13, color: color)),
-                  if (tall) Expanded(child: band) else SizedBox(height: 202, child: band),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: SizedBox(
+                      height: 190,
+                      child: Band(name: view.fullName(i), gain: gain, onChange: (db) => LabsLink.setBar(view, i, db), onTouch: () => onChoose(i), enabled: on, chosen: i == chosen),
+                    ),
+                  ),
                   fit(view.name(i), c.tiny.copyWith(color: color)),
                 ],
               );
@@ -300,6 +295,27 @@ class _Fine extends StatelessWidget {
       });
 }
 
+/// Mexer numa barra vira "Personalizado", mas o preset de onde ela saiu continua sendo a sugestão para salvar por cima.
+String? _from;
+
+Future<void> saveEq(BuildContext context) async {
+  List<Eq> mine() => LabsLink.saved.value;
+  final name = await askName(
+    context,
+    'Salvar como preset',
+    initial: _from != null && mine().find(_from!) != null ? _from! : mine().suggest(),
+    problem: mine().problem,
+    note: (n) => mine().find(n) == null ? null : 'Já existe com esse nome: a curva salva será trocada pela de agora.',
+    most: MyEqs.maxName,
+  );
+  if (name == null || !context.mounted) return;
+  final clean = MyEqs.clean(name);
+  final existed = mine().find(clean) != null;
+  LabsLink.save(mine().saved(clean, LabsLink.labs.value!.curve));
+  LabsLink.change({'preset': clean});
+  say(context, existed ? '“$clean” atualizado.' : '“$clean” salvo.');
+}
+
 /// Os da pessoa primeiro, depois os do app, cada um com o desenho da curva.
 class _Presets extends StatefulWidget {
   const _Presets();
@@ -311,27 +327,7 @@ class _Presets extends StatefulWidget {
 class _PresetsState extends State<_Presets> {
   bool _all = false;
 
-  /// Mexer numa barra vira "Personalizado", mas o preset de onde ela saiu continua sendo a sugestão para salvar por cima.
-  String? _from;
-
   List<Eq> get _mine => LabsLink.saved.value;
-
-  Future<void> _save() async {
-    final name = await askName(
-      context,
-      'Salvar como preset',
-      initial: _from != null && _mine.find(_from!) != null ? _from! : _mine.suggest(),
-      problem: _mine.problem,
-      note: (n) => _mine.find(n) == null ? null : 'Já existe com esse nome: a curva salva será trocada pela de agora.',
-      most: MyEqs.maxName,
-    );
-    if (name == null || !mounted) return;
-    final clean = MyEqs.clean(name);
-    final existed = _mine.find(clean) != null;
-    LabsLink.save(_mine.saved(clean, LabsLink.labs.value!.curve));
-    LabsLink.change({'preset': clean});
-    say(context, existed ? '“$clean” atualizado.' : '“$clean” salvo.');
-  }
 
   Future<void> _rename(String now) async {
     final name = await askName(context, 'Renomear', confirm: 'Renomear', initial: now, problem: (n) => _mine.problem(n, renaming: now), most: MyEqs.maxName);
@@ -385,7 +381,7 @@ class _PresetsState extends State<_Presets> {
                   spacing: 8,
                   children: [
                     _Wide(_all ? 'Ver menos' : 'Ver todos (${all.length})', () => setState(() => _all = !_all)),
-                    _Wide('Salvar como preset', _save),
+                    _Wide('Salvar como preset', () => saveEq(context)),
                   ],
                 ),
                 if (own != null) Row(spacing: 8, children: [_Wide('Renomear', () => _rename(own)), _Wide('Apagar', () => _delete(own))]),

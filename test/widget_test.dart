@@ -160,12 +160,24 @@ void main() {
     expect(EqView.all.put(List.filled(32, 0), 9, 3).where((g) => g != 0), hasLength(1));
   });
 
-  test('nunca mais de 8 barras, e juntas elas cobrem tudo', () {
-    for (final v in EqView.values) {
+  test('na página, nunca mais de 8 barras, e juntas elas cobrem tudo', () {
+    for (final v in const [EqView.basic, EqView.sixteen, EqView.all]) {
       final all = [for (var p = 0; p < v.parts.length; p++) v.bars(p)];
       expect(all.every((b) => b.length <= 8), isTrue);
       expect(all.expand((b) => b), v.points);
     }
+  });
+
+  test('as dez da tela cheia: cada nome a menos de meia banda da frequência de verdade', () {
+    const real = [31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+    expect(EqView.ten.points.length, 10);
+    for (final (i, p) in EqView.ten.points.indexed) {
+      expect((eqHertz[p] / real[i] - 1).abs(), lessThan(0.13));
+    }
+    expect([EqView.ten.name(2), EqView.ten.fullName(2), EqView.ten.fullName(18)], ['31', '31 Hz', '1 kHz']);
+    // Mexer em uma não chega nas vizinhas.
+    final moved = EqView.ten.put(List.filled(32, 0), 11, 6);
+    expect([for (final p in EqView.ten.points) moved[p]], [0, 0, 0, 6, 0, 0, 0, 0, 0, 0]);
   });
 
   test('todos os ícones têm desenho dentro do quadrado', () {
@@ -173,7 +185,7 @@ void main() {
       Glyphs.plus, Glyphs.star, Glyphs.starFilled, Glyphs.person, Glyphs.note, Glyphs.disc, Glyphs.folder, Glyphs.flask, Glyphs.search, Glyphs.sliders, Glyphs.play, Glyphs.pause, Glyphs.next, Glyphs.previous,
       Glyphs.shuffle, Glyphs.repeat, Glyphs.repeatOne, Glyphs.heart, Glyphs.heartFilled, Glyphs.more, Glyphs.moreVert, Glyphs.back, Glyphs.chevronDown,
       Glyphs.chevronRight, Glyphs.queue, Glyphs.timer, Glyphs.grip, Glyphs.close, Glyphs.wave, Glyphs.lyrics, Glyphs.refresh, Glyphs.grid, Glyphs.rows,
-      Glyphs.playNext, Glyphs.addQueue, Glyphs.headphones, Glyphs.speaker, Glyphs.file,
+      Glyphs.playNext, Glyphs.addQueue, Glyphs.headphones, Glyphs.speaker, Glyphs.file, Glyphs.floppy, Glyphs.expand,
     ]) {
       final box = g.stroke.getBounds().expandToInclude(g.hasFill ? g.fill.getBounds() : g.stroke.getBounds());
       expect(box.longestSide, greaterThan(8));
