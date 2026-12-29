@@ -133,6 +133,17 @@ object UserStore {
         d.copy(favoritePlaylists = if (id in d.favoritePlaylists) d.favoritePlaylists - id else d.favoritePlaylists + id)
     }
 
+    /** A faixa mudou de armazenamento e ganhou outro número: tudo o que era dela vai junto. */
+    fun renumber(old: Long, new: Long) = update { d ->
+        fun List<Long>.swapped() = map { if (it == old) new else it }.distinct()
+        d.copy(
+            favorites = if (old in d.favorites) d.favorites - old + new else d.favorites,
+            playCounts = d.playCounts[old]?.let { d.playCounts - old + (new to it) } ?: d.playCounts,
+            recent = d.recent.swapped(),
+            playlists = d.playlists.map { if (old in it.trackIds) it.copy(trackIds = it.trackIds.swapped()) else it },
+        )
+    }
+
     fun markPlayed(id: Long) = update { d ->
         d.copy(
             playCounts = d.playCounts + (id to (d.playCounts[id] ?: 0) + 1),

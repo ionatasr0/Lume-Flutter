@@ -7,7 +7,7 @@ import 'diary.dart';
 import 'shelves.dart';
 import 'song.dart';
 
-typedef Places = ({String? problem, String now, List<String> folders, bool canReturn, bool whatsapp});
+typedef Places = ({String? problem, String now, List<String> folders, bool anywhere, bool canReturn, bool whatsapp});
 
 /// Fala com o lado Kotlin. As capas ficam guardadas pra não carregar de novo ao rolar.
 class Library {
@@ -52,17 +52,22 @@ class Library {
   static Future<Map<String, Object?>?> soundPath(Song song, {required bool deep}) =>
       _channel.invokeMapMethod<String, Object?>('soundPath', {'id': song.id, 'deep': deep}).catchError((Object _) => null);
 
-  /// Para onde o Android deixa a música ir; [problem] diz por que não dá.
-  static Future<Places> places(Song song) async {
-    final raw = await _channel.invokeMapMethod<String, Object?>('places', {'id': song.id}).catchError((Object _) => null);
+  /// Para onde a música pode ir; [problem] diz por que não dá. As pastas vêm como "Music/Rock" na memória
+  /// interna e "/storage/1A2B-3C4D/Music/Rock" no cartão. Com [brief], só onde ela está agora.
+  static Future<Places> places(Song song, {bool brief = false}) async {
+    final raw = await _channel.invokeMapMethod<String, Object?>('places', {'id': song.id, 'brief': brief}).catchError((Object _) => null);
     final problem = raw == null ? 'Não consegui ler as pastas.' : raw['problem'] as String?;
     return problem != null
-        ? (problem: problem, now: '', folders: const <String>[], canReturn: false, whatsapp: false)
-        : (problem: null, now: raw!['now']! as String, folders: (raw['folders']! as List<Object?>).cast<String>(), canReturn: raw['canReturn'] == true, whatsapp: raw['whatsapp'] == true);
+        ? (problem: problem, now: '', folders: const <String>[], anywhere: true, canReturn: false, whatsapp: false)
+        : (problem: null, now: raw!['now']! as String, folders: (raw['folders']! as List<Object?>).cast<String>(), anywhere: raw['anywhere'] != false, canReturn: raw['canReturn'] == true, whatsapp: raw['whatsapp'] == true);
   }
 
-  /// Muda o arquivo de pasta ou, com [copy], deixa uma cópia lá e devolve o número dela.
-  /// Lança [PlatformException] com o motivo; o código "desistiu" é o não na pergunta do Android.
+  /// Abre a tela do Android que libera qualquer pasta.
+  static Future<void> openAccess() => _channel.invokeMethod<void>('openAccess').catchError((Object _) {});
+
+  /// Muda o arquivo de pasta ou, com [copy], deixa uma cópia lá. Devolve o número da faixa lá: indo para outro
+  /// armazenamento, ele muda. Lança [PlatformException] com o motivo; o código "desistiu" é o não na pergunta
+  /// do Android, e "acesso" quer dizer que falta o "Acesso a todos os arquivos".
   static Future<int?> moveFile(int id, String to, {bool copy = false}) => _channel.invokeMethod<int>(copy ? 'copyFile' : 'moveFile', {'id': id, 'to': to});
 
   /// Apaga o arquivo do aparelho, para sempre. Falha como [moveFile].

@@ -260,6 +260,16 @@ object Playback {
         for (i in LumePlayer.items.indices.reversed()) if (LumePlayer.items[i].id == trackId) LumePlayer.removeAt(i)
     }
 
+    /** O arquivo ganhou outro número no Android: a fila passa a apontar para ele, sem parar a música. */
+    fun renumber(old: Long, new: Long, uri: android.net.Uri) {
+        if (!ready) return
+        for (i in LumePlayer.items.indices) {
+            val it = LumePlayer.items[i]
+            if (it.id == old) LumePlayer.replaceItem(i, LumePlayer.Item(it.key, new, uri, it.title, it.artist, it.album, it.albumId, it.durationMs))
+        }
+        refresh()
+    }
+
     fun toggleShuffle() { if (ready) LumePlayer.setShuffle(!LumePlayer.shuffle) }
 
     fun cycleRepeat() {

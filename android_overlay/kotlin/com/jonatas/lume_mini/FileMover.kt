@@ -2,11 +2,15 @@ package com.jonatas.lume_mini
 
 import android.app.Activity
 import android.app.PendingIntent
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.provider.Settings
 import com.jonatas.lume.data.LibraryRepository
 import com.jonatas.lume.data.LibraryState
 import com.jonatas.lume.data.UserStore
+import com.jonatas.lume.lyrics.LyricsRepository
 import com.jonatas.lume.playback.Playback
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executor
@@ -20,26 +24,24 @@ class FileMover(private val activity: Activity, private val worker: Executor) {
     private val copies = HashSet<Long>()
 
     /** Para onde a faixa pode ir. Ler fora da thread principal. */
-    fun places(id: Long): Map<String, Any?> {
+    fun places(id: Long, brief: Boolean): Map<String, Any?> {
         if (Build.VERSION.SDK_INT < 30) return mapOf("problem" to "Mover arquivos precisa do Android 11 ou mais novo.")
         val place = AudioFiles.place(activity, id) ?: return mapOf("problem" to "Não achei mais esse arquivo.")
         val library = (LibraryRepository.state.value as? LibraryState.Ready)?.library
-        val all = library?.folders.orEmpty().mapNotNull { folder ->
-            val path = if (folder.path.startsWith("/storage/")) folder.path else "/storage/emulated/0${folder.path}"
-            path.takeIf { it.startsWith("${place.root}/") }?.removePrefix(place.root)?.trim('/')
-        }
+        val anywhere = AudioFiles.anywhere()
+        val used = if (brief) emptyList() else library?.folders.orEmpty().map { AudioFiles.split(it.path).let { (root, to) -> AudioFiles.join(root, to) } }.filter { it.isNotEmpty() }
         return mapOf(
-            "now" to place.relative,
-            "folders" to (all.filter(AudioFiles::accepts) + "Music").distinctBy { it.lowercase() },
-            "canReturn" to AudioFiles.accepts(place.relative),
+            "now" to place.folder,
+            "folders" to if (brief) emptyList() else (used + AudioFiles.folders(activity)).distinctBy { it.lowercase() },
+            "anywhere" to anywhere,
+            "canReturn" to (anywhere || AudioFiles.accepts(place.relative)),
             "whatsapp" to place.relative.contains("WhatsApp", ignoreCase = true),
         )
     }
 
     fun move(id: Long, to: String, result: MethodChannel.Result) = worker.execute {
         try {
-            AudioFiles.move(activity, id, to)
-            answer(result, null)
+            moved(id, AudioFiles.move(activity, id, to), result)
         } catch (_: SecurityException) {
             activity.runOnUiThread { ask(id, to, result) }
         } catch (e: Exception) {
@@ -50,8 +52,28 @@ class FileMover(private val activity: Activity, private val worker: Executor) {
     private fun ask(id: Long, to: String, result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < 30 || asking != null) return result.error("lume", "O Android não deixou mover o arquivo.", null)
         confirm(result, { MediaStore.createWriteRequest(activity.contentResolver, listOf(AudioFiles.uri(id))) }) {
-            worker.execute { answer(result, runCatching { AudioFiles.move(activity, id, to) }.exceptionOrNull()) }
+            worker.execute {
+                runCatching { AudioFiles.move(activity, id, to) }.fold({ moved(id, it, result) }, { answer(result, it) })
+            }
         }
+    }
+
+    /** Se a faixa trocou de número, playlists, favoritas, contagens, letra e fila vão com ela. */
+    private fun moved(old: Long, new: Long, result: MethodChannel.Result) = activity.runOnUiThread {
+        if (new != old) {
+            UserStore.renumber(old, new)
+            LyricsRepository.shift(old).takeIf { it != 0L }?.let { LyricsRepository.setShift(activity, new, it) }
+            Playback.renumber(old, new, AudioFiles.uri(new))
+        }
+        result.success(new)
+    }
+
+    /** A tela do Android onde se liga o "Acesso a todos os arquivos". */
+    fun openAccess() {
+        if (Build.VERSION.SDK_INT < 30) return
+        runCatching {
+            activity.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${activity.packageName}")))
+        }.onFailure { runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } }
     }
 
     /** Apaga o arquivo do aparelho. Quem apaga é o Android, depois do sim; aqui a faixa só sai de onde estava. */
@@ -92,7 +114,10 @@ class FileMover(private val activity: Activity, private val worker: Executor) {
             made.onSuccess {
                 copies += it
                 result.success(it)
-            }.onFailure { result.error("lume", (it as? AudioFiles.Refused)?.message ?: "Não consegui copiar o arquivo.", null) }
+            }.onFailure {
+                if (it is AudioFiles.NeedsAccess) result.error("acesso", null, null)
+                else result.error("lume", (it as? AudioFiles.Refused)?.message ?: "Não consegui copiar o arquivo.", null)
+            }
         }
     }
 
@@ -105,6 +130,7 @@ class FileMover(private val activity: Activity, private val worker: Executor) {
 
     private fun answer(result: MethodChannel.Result, error: Throwable?) = activity.runOnUiThread {
         if (error == null) result.success(null)
+        else if (error is AudioFiles.NeedsAccess) result.error("acesso", null, null)
         else result.error("lume", (error as? AudioFiles.Refused)?.message ?: "O Android não deixou mexer no arquivo.", error.message)
     }
 

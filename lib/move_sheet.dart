@@ -1,12 +1,16 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'dialogs.dart';
 import 'icons.dart';
 import 'landscape.dart';
 import 'library.dart';
 import 'menu.dart';
 import 'sheet.dart';
 import 'shell.dart';
+import 'shelves.dart';
 import 'song.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -15,6 +19,54 @@ import 'widgets.dart';
 void showMove(ShellState shell, Song song) => showSheet(shell, _MoveSheet(shell, song));
 
 String _nameOf(String path) => path.split('/').last;
+
+bool _onCard(String path) => path.startsWith('/storage/');
+
+/// "Cartão SD › Music › Rock".
+String _human(String path) => _onCard(path) ? [sdCard, ...path.split('/').skip(3)].join(' › ') : path.split('/').join(' › ');
+
+const _accessWhy = 'Para mexer em qualquer pasta e no cartão SD, o Android pede o "Acesso a todos os arquivos". Ligue a chave do Lume na próxima tela e volte.';
+
+/// Solta numa pasta: muda na hora, sem abrir a folha.
+Future<void> moveTo(ShellState shell, Song song, String to) async {
+  final places = await Library.places(song, brief: true);
+  if (!shell.mounted) return;
+  if (places.problem case final problem?) return say(shell.context, problem);
+  if (places.now.toLowerCase() == to.toLowerCase()) return say(shell.context, 'Ela já está em ${_nameOf(to)}.');
+  // Entre a memória e o cartão o arquivo é copiado: pode levar alguns segundos.
+  if (_onCard(to) || _onCard(places.now)) say(shell.context, 'Movendo para ${_nameOf(to)}…');
+  final int? made;
+  try {
+    made = await Library.moveFile(song.id, to);
+  } on PlatformException catch (e) {
+    if (!shell.mounted) return;
+    if (e.code == 'acesso') {
+      if (await askYes(shell.context, 'Falta uma permissão', _accessWhy, yes: 'Abrir ajustes', color: shell.context.c.accentOnBg)) await Library.openAccess();
+      return;
+    }
+    return say(shell.context, e.code == 'desistiu' ? 'Você não confirmou no aviso do Android. Nada mudou.' : e.message ?? 'O Android não deixou mover o arquivo.');
+  }
+  if (shell.mounted) _moved(shell, places, made ?? song.id, to);
+}
+
+/// Avisa e deixa desfazer. [id] é o número da faixa no lugar novo.
+void _moved(ShellState shell, Places places, int id, String to, {bool copy = false}) {
+  shell.widget.store.load();
+  say(
+    shell.context,
+    '${copy ? 'Copiada' : 'Movida'} para ${_nameOf(to)}',
+    undo: !copy && !places.canReturn
+        ? null
+        : () async {
+            try {
+              await (copy ? Library.undoCopy(id) : Library.moveFile(id, places.now));
+              shell.widget.store.load();
+            } on PlatformException catch (e) {
+              if (shell.mounted) say(shell.context, e.message ?? 'Não consegui desfazer.');
+            }
+          },
+  );
+}
 
 class _MoveSheet extends StatefulWidget {
   const _MoveSheet(this.shell, this.song);
@@ -35,21 +87,31 @@ class _MoveSheetState extends State<_MoveSheet> {
   bool _busy = false;
   String? _trouble;
   final _name = TextEditingController();
+  late final AppLifecycleListener _life;
 
   @override
   void initState() {
     super.initState();
-    Library.places(widget.song).then((places) {
-      if (!mounted) return;
-      setState(() {
-        _places = places;
-        _folders = [...places.folders.where((f) => f.toLowerCase() != places.now.toLowerCase())]..sort((a, b) => fold(_nameOf(a)).compareTo(fold(_nameOf(b))));
-      });
+    _read();
+    // Voltou dos ajustes do Android: a permissão pode ter mudado.
+    _life = AppLifecycleListener(onShow: () => _places?.anywhere == false ? _read() : null);
+  }
+
+  Future<void> _read() async {
+    final places = await Library.places(widget.song);
+    if (!mounted) return;
+    setState(() {
+      _places = places;
+      _trouble = null;
+      // Memória interna primeiro, depois o cartão.
+      _folders = [...places.folders.where((f) => f.toLowerCase() != places.now.toLowerCase())]
+        ..sort((a, b) => _onCard(a) == _onCard(b) ? fold(_nameOf(a)).compareTo(fold(_nameOf(b))) : (_onCard(a) ? 1 : -1));
     });
   }
 
   @override
   void dispose() {
+    _life.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -61,10 +123,13 @@ class _MoveSheetState extends State<_MoveSheet> {
     return null;
   }
 
+  /// A pasta nova fica em Music, no mesmo armazenamento da pasta escolhida.
+  String get _newIn => _to != null && _onCard(_to!) ? '${_to!.split('/').take(3).join('/')}/Music' : 'Music';
+
   /// A pasta nasce quando a música chega nela.
   void _create() {
     if (_badName != null) return;
-    final path = 'Music/${_name.text.trim()}';
+    final path = '$_newIn/${_name.text.trim()}';
     final same = _folders.where((f) => f.toLowerCase() == path.toLowerCase()).firstOrNull;
     setState(() {
       if (same == null) _folders = [path, ..._folders];
@@ -87,26 +152,12 @@ class _MoveSheetState extends State<_MoveSheet> {
       if (!mounted) return;
       return setState(() {
         _busy = false;
-        _trouble = e.code == 'desistiu' ? 'Você não confirmou no aviso do Android. Nada mudou.' : e.message ?? 'O Android não deixou mover o arquivo.';
+        _trouble = e.code == 'acesso' ? 'Para essa pasta falta liberar o acesso a todos os arquivos, ali em cima.' : e.code == 'desistiu' ? 'Você não confirmou no aviso do Android. Nada mudou.' : e.message ?? 'O Android não deixou mover o arquivo.';
       });
     }
     if (mounted) Navigator.pop(context);
     if (!shell.mounted) return;
-    shell.widget.store.load();
-    say(
-      shell.context,
-      '${copy ? 'Copiada' : 'Movida'} para ${_nameOf(to)}',
-      undo: !copy && !places.canReturn
-          ? null
-          : () async {
-              try {
-                await (copy ? Library.undoCopy(made!) : Library.moveFile(song.id, places.now));
-                shell.widget.store.load();
-              } on PlatformException catch (e) {
-                if (shell.mounted) say(shell.context, e.message ?? 'Não consegui desfazer.');
-              }
-            },
-    );
+    _moved(shell, places, made ?? song.id, to, copy: copy);
   }
 
   String get _notice {
@@ -114,7 +165,7 @@ class _MoveSheetState extends State<_MoveSheet> {
     if (_copy) return 'O original continua onde está. A cópia ocupa mais espaço.';
     return [
       if (places.whatsapp) 'O áudio deixa de aparecer na conversa do WhatsApp.',
-      'O Android pode pedir sua confirmação.',
+      if (!places.anywhere) 'O Android pode pedir sua confirmação.',
       if (!places.canReturn) 'Dessa pasta não dá para desfazer depois.',
     ].join(' ');
   }
@@ -142,12 +193,13 @@ class _MoveSheetState extends State<_MoveSheet> {
           else if (places.problem case final problem?)
             Padding(padding: const EdgeInsets.only(bottom: 16), child: Text(problem, style: c.body.weight(400)))
           else ...[
+            if (!places.anywhere) _access(c),
             if (wide)
               for (final f in _folders) Padding(padding: const EdgeInsets.only(bottom: 6), child: _row(c, f, twice.contains(f)))
             else
             Flexible(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 300),
+                constraints: BoxConstraints(maxHeight: max(300, MediaQuery.sizeOf(context).height * 0.42)),
                 child: ListView.separated(
                   shrinkWrap: true,
                   padding: EdgeInsets.zero,
@@ -187,6 +239,18 @@ class _MoveSheetState extends State<_MoveSheet> {
     return wide ? SingleChildScrollView(child: sheet) : sheet;
   }
 
+  Widget _access(Palette c) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_accessWhy, style: c.small),
+            const SizedBox(height: 4),
+            TextAction('Liberar todas as pastas', Library.openAccess, glyph: Glyphs.folder, color: c.accentOnBg),
+          ],
+        ),
+      );
+
   Widget _row(Palette c, String path, bool twice) {
     final on = path == _to;
     return Semantics(
@@ -209,7 +273,7 @@ class _MoveSheetState extends State<_MoveSheet> {
                     children: [
                       Text(_nameOf(path), maxLines: 1, overflow: TextOverflow.ellipsis, style: c.body),
                       // Duas com o mesmo nome: diz de onde é cada uma.
-                      if (twice) Text(path.split('/').join(' › '), maxLines: 1, overflow: TextOverflow.ellipsis, style: c.tiny),
+                      if (twice || _onCard(path)) Text(_human(path), maxLines: 1, overflow: TextOverflow.ellipsis, style: c.tiny),
                     ],
                   ),
                 ),
@@ -241,7 +305,7 @@ class _MoveSheetState extends State<_MoveSheet> {
                       cursorColor: c.accentOnBg,
                       decoration: InputDecoration(
                         counterText: '',
-                        hintText: 'Nome da pasta',
+                        hintText: _onCard(_newIn) ? 'Nome da pasta no cartão' : 'Nome da pasta',
                         hintStyle: c.body.copyWith(color: c.muted),
                         filled: true,
                         fillColor: c.surface2,

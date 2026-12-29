@@ -33,7 +33,7 @@ class DialogAction extends StatelessWidget {
 }
 
 /// Verdadeiro só se a pessoa confirmou.
-Future<bool> askYes(BuildContext context, String title, String text, {required String yes, String no = 'Cancelar'}) async =>
+Future<bool> askYes(BuildContext context, String title, String text, {required String yes, String no = 'Cancelar', Color? color}) async =>
     await showDialog<bool>(
       context: context,
       builder: (context) => LumeDialog(
@@ -41,7 +41,7 @@ Future<bool> askYes(BuildContext context, String title, String text, {required S
         content: Text(text, style: context.c.small),
         actions: [
           DialogAction(no, () => Navigator.pop(context, false)),
-          DialogAction(yes, () => Navigator.pop(context, true), color: dangerRed),
+          DialogAction(yes, () => Navigator.pop(context, true), color: color ?? dangerRed),
         ],
       ),
     ) ??

@@ -2646,6 +2646,45 @@ void main() {
     expect(find.textContaining('Vidro, agora em'), findsOneWidget);
   });
 
+  testWidgets('soltar numa pasta muda na hora: pela barra, pelos filtros e de dentro de outra pasta', (tester) async {
+    await open(tester);
+    final s = shell(tester);
+    Object? to() => (sent.lastWhere((c) => c.method == 'moveFile').arguments as Map)['to'];
+    // Pela aba Pastas: a do cartão vai com o caminho inteiro.
+    var hand = await lift(tester, tester.getCenter(find.text('Vidro').first));
+    await hand.moveTo(tester.getCenter(find.bySemanticsLabel('Pastas')));
+    await settle(tester);
+    expect(find.text('SD'), findsOneWidget);
+    await hand.moveTo(tester.getCenter(find.text('Vidro (cartão)').last));
+    await settle(tester);
+    await shot(tester, '134-arrastar-para-cartao');
+    await hand.up();
+    await settle(tester);
+    expect(to(), '/storage/1A2B-3C4D/Discos/Vidro');
+    expect(find.text('Mover para'), findsNothing);
+    // Pelo filtro de Faixas.
+    sent.clear();
+    hand = await lift(tester, tester.getCenter(find.text('Vidro').first));
+    await hand.moveTo(tester.getCenter(find.text('Music').first));
+    await settle(tester);
+    await shot(tester, '135-arrastar-filtro');
+    await hand.up();
+    await settle(tester);
+    expect(to(), 'Music');
+    // De dentro de uma pasta, a bandeja já traz as outras.
+    sent.clear();
+    s.openFolder('/storage/emulated/0/Music');
+    await settle(tester);
+    hand = await lift(tester, tester.getCenter(find.text('Vidro').last));
+    await settle(tester);
+    expect(find.text('Outra pasta…'), findsOneWidget);
+    expect(find.text('Nova playlist'), findsWidgets);
+    await shot(tester, '136-arrastar-de-pasta');
+    await hand.up();
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('num álbum, sem a barra, a bandeja abre direto; na grade vai a capa', (tester) async {
     await open(tester);
     final s = shell(tester);

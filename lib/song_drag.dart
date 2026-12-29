@@ -11,14 +11,16 @@ import 'move_sheet.dart';
 import 'playlist_dialogs.dart';
 import 'playlists.dart';
 import 'shell.dart';
+import 'shelves.dart';
 import 'song.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 enum _Tray { none, playlists, folders }
 
-/// Onde a música pode ser solta. [playlist] nulo é "Nova playlist"; [folder] é mudar de pasta.
-typedef _Spot = ({int? playlist, bool folder});
+/// Onde a música pode ser solta. [playlist] nulo é "Nova playlist"; [folder] é mudar de pasta: para [to]
+/// ou, sem ele, para a folha com todas.
+typedef _Spot = ({int? playlist, bool folder, Folder? to});
 
 /// Levar uma música com o dedo: na aba Playlists abre uma bandeja com as listas; na aba Pastas, a mudança
 /// de pasta. Nas telas sem a barra, a bandeja já abre com as duas coisas.
@@ -38,6 +40,9 @@ class SongDrag extends ChangeNotifier {
   _Tray _tray = _Tray.none;
   _Spot? _over;
   List<_Spot> _spots = const [];
+
+  /// As pastas que aparecem na tela e recebem a música direto (os filtros de Faixas).
+  final _drops = <_FolderDropState>{};
 
   static const _width = 236.0;
   static const _label = 22.0;
@@ -93,7 +98,7 @@ class SongDrag extends ChangeNotifier {
     at.value = to;
     final before = (_tray, _over);
     if (!_shell.showsTabs || _tab(LumeTab.playlists)!.contains(to)) {
-      _open(_Tray.playlists);
+      _open(!_shell.showsTabs && _inFolder ? _Tray.folders : _Tray.playlists);
     } else if (_tab(LumeTab.pastas)!.contains(to)) {
       _open(_Tray.folders);
     } else if (_tray != _Tray.none) {
@@ -106,6 +111,9 @@ class SongDrag extends ChangeNotifier {
       for (var i = 0; i < _spots.length; i++) {
         if (_spotArea(i).contains(to)) _over = _spots[i];
       }
+    } else if (_shell.showsTabs && _shell.tab.value == LumeTab.faixas) {
+      final drop = _drops.where((d) => d.holds(to)).firstOrNull;
+      if (drop != null) _over = (playlist: null, folder: true, to: drop.widget.folder);
     }
     if (before == (_tray, _over)) return;
     if (_over != null || before.$1 != _tray && _tray != _Tray.none) HapticFeedback.selectionClick();
@@ -119,11 +127,35 @@ class SongDrag extends ChangeNotifier {
     if (_tray == tray) return;
     _tray = tray;
     final all = Playlists.all.value;
-    _spots = [
+    List<_Spot> lists(int most) => [for (final p in all.skip(max(0, all.length - most))) (playlist: p.id, folder: false, to: null), (playlist: null, folder: false, to: null)];
+    const sheet = (playlist: null, folder: true, to: null);
+    _spots = switch (tray) {
+      _Tray.none => const [],
       // As cinco mais novas, como no Lume; as outras estão em "Adicionar à playlist", no menu.
-      if (tray == _Tray.playlists) ...[for (final p in all.skip(max(0, all.length - _most))) (playlist: p.id, folder: false), (playlist: null, folder: false)],
-      if (tray == _Tray.folders || !_shell.showsTabs) (playlist: null, folder: true),
-    ];
+      _Tray.playlists => [...lists(_most), if (!_shell.showsTabs) sheet],
+      // Dentro de uma pasta, as outras pastas primeiro; as playlists continuam ali embaixo.
+      _Tray.folders when !_shell.showsTabs => [for (final f in _folders((_room - 4).clamp(1, 4))) (playlist: null, folder: true, to: f), sheet, ...lists(2)],
+      _Tray.folders => [for (final f in _folders((_room - 1).clamp(1, 5))) (playlist: null, folder: true, to: f), sheet],
+    };
+  }
+
+  bool get _inFolder => _shell.topPage?.startsWith('pasta ') ?? false;
+
+  /// Destinos mais prováveis: as favoritas e depois as que têm mais músicas, sem a pasta onde ela já está.
+  List<Folder> _folders(int most) {
+    final shelves = _shell.widget.store.shelves;
+    final starred = _shell.widget.player.starred.value;
+    final now = song == null ? null : shelves.folderOf(song!)?.path;
+    final all = [...shelves.folders.where((f) => f.path != now && f.target.isNotEmpty)]
+      ..sort((a, b) => starred.contains(a.path) == starred.contains(b.path) ? b.songs.length.compareTo(a.songs.length) : (starred.contains(a.path) ? -1 : 1));
+    return all.take(most).toList();
+  }
+
+  /// Quantas linhas cabem na altura da tela.
+  int get _room {
+    final MediaQueryData(:size, :viewPadding) = _screen;
+    final free = _wide ? size.height - viewPadding.vertical - 32 : size.height - viewPadding.top - (_shell.showsTabs ? viewPadding.bottom + Dock.tabs + 8 : 200) - 24;
+    return (free - 16 - _label) ~/ (_chip + _gap);
   }
 
   /// Deitado, só as que cabem na altura.
@@ -146,7 +178,9 @@ class SongDrag extends ChangeNotifier {
     final (song, over, onFolders) = (this.song, _over, _shell.showsTabs && _tab(LumeTab.pastas)!.contains(at.value));
     cancel();
     if (song == null || (over == null && !onFolders)) return;
-    if (over == null || over.folder) {
+    if (over?.to case final to?) {
+      moveTo(_shell, song, to.target);
+    } else if (over == null || over.folder) {
       showMove(_shell, song);
     } else if (over.playlist case final id?) {
       addToPlaylist(_shell.context, id, song);
@@ -160,6 +194,44 @@ class SongDrag extends ChangeNotifier {
     at.dispose();
     super.dispose();
   }
+}
+
+/// Uma pasta na tela que recebe a música solta em cima dela.
+class FolderDrop extends StatefulWidget {
+  const FolderDrop({super.key, required this.folder, required this.builder});
+
+  final Folder folder;
+
+  /// [over]: a música está em cima.
+  final Widget Function(BuildContext context, bool over) builder;
+
+  @override
+  State<FolderDrop> createState() => _FolderDropState();
+}
+
+class _FolderDropState extends State<FolderDrop> {
+  late final _drag = Shell.of(context).songDrag;
+
+  @override
+  void initState() {
+    super.initState();
+    _drag._drops.add(this);
+  }
+
+  @override
+  void dispose() {
+    _drag._drops.remove(this);
+    super.dispose();
+  }
+
+  bool holds(Offset at) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return false;
+    return (Offset.zero & box.size).contains(box.globalToLocal(at));
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: _drag, builder: (context, _) => widget.builder(context, _drag._over?.to?.path == widget.folder.path && _drag._tray == _Tray.none));
 }
 
 /// Segurar e soltar chama [onHold]; segurar e mexer leva a música com o dedo.
@@ -254,7 +326,7 @@ class SongDragLayer extends StatelessWidget {
                         duration: const Duration(milliseconds: 140),
                         transitionBuilder: (child, animation) => FadeTransition(opacity: animation, child: ScaleTransition(scale: animation.drive(Tween(begin: 0.7, end: 1.0)), child: child)),
                         // Com a bandeja aberta vai só a capinha: o nome da playlist embaixo do dedo tem que aparecer.
-                        child: drag._tray == _Tray.none
+                        child: drag._tray == _Tray.none && drag._over == null
                             ? Transform.scale(key: const ValueKey(false), scale: 1.06, child: _ghost(context, song))
                             : Center(key: const ValueKey(true), child: SizedBox.square(dimension: 40, child: Cover(song, radius: 12))),
                       ),
@@ -352,7 +424,8 @@ class _TrayBox extends StatelessWidget {
       child: Row(
         children: [
           if (list == null) ...[Drawn(spot.folder ? Glyphs.folder : Glyphs.plus, size: 18, color: on ? c.accentInk : c.accentOnBg), const SizedBox(width: 10)],
-          Expanded(child: Text(list?.name ?? (spot.folder ? 'Mover de pasta' : 'Nova playlist'), maxLines: 1, overflow: TextOverflow.ellipsis, style: c.body.copyWith(color: ink))),
+          Expanded(child: Text(list?.name ?? spot.to?.name ?? (!spot.folder ? 'Nova playlist' : drag._tray == _Tray.folders ? 'Outra pasta…' : 'Mover de pasta'), maxLines: 1, overflow: TextOverflow.ellipsis, style: c.body.copyWith(color: ink))),
+          if (spot.to?.where.place == sdCard) Padding(padding: const EdgeInsets.only(left: 8), child: Text('SD', style: c.tiny.copyWith(color: on ? c.accentInk : null))),
           if (list != null) Padding(padding: const EdgeInsets.only(left: 8), child: Text(list.ids.contains(drag.song?.id) ? 'já está' : '${list.ids.length}', style: c.tiny.copyWith(color: on ? c.accentInk : null))),
         ],
       ),

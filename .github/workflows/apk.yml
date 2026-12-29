@@ -47,8 +47,6 @@ jobs:
           # O número cresce a cada compilação (minutos desde 1970): o Android não deixa instalar um menor por cima.
           flutter build apk --release --target-platform android-arm64 --build-number=$(( $(date +%s) / 60 )) 2>&1 | tee build.txt || { grep -E '^e:|error:|Error|wrong|FAILURE' -A2 build.txt | head -30 | sed 's/^/::error::/'; exit 1; }
           tool/conferir_apk.sh build/app/outputs/flutter-apk/app-release.apk
-          # De onde saía a chave antes: a pasta padrão do Android nesta máquina.
-          (cd android && ./gradlew -q app:signingReport) | grep -A3 'Config: debug' | grep Store: | sort -u | sed 's/^/::notice::chave padrão /' || true
           cp build/app/outputs/flutter-apk/app-release.apk "LumePlayer-${GITHUB_SHA::7}.apk"
           ls -l LumePlayer-*.apk | awk '{print "::notice::APK " $5 " bytes"}'
       - uses: actions/upload-artifact@v4

@@ -58,6 +58,9 @@ class Folder {
     return inside.isEmpty ? inside : inside.sublist(0, inside.length - 1);
   }
 
+  /// O caminho como a mudança de pasta usa: sem a raiz na memória interna, inteiro no cartão.
+  String get target => where.place == sdCard ? path : where.inside.join('/');
+
   String get humanPlace => [where.place, if (parents.isNotEmpty) parents.join(' › ')].join(' · ');
 
   /// A música que empresta a capa: só se a pasta é de um álbum ou de um artista só.

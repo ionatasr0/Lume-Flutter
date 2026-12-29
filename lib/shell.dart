@@ -78,6 +78,9 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
   /// A barra de abas aparece: nenhuma tela aberta por cima delas.
   bool get showsTabs => _depth.count.value == 0;
 
+  /// O nome da tela aberta por cima das abas.
+  String? get topPage => _depth.top;
+
   @override
   void initState() {
     super.initState();

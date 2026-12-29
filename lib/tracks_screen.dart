@@ -13,6 +13,7 @@ import 'order.dart';
 import 'shell.dart';
 import 'shelves.dart';
 import 'song.dart';
+import 'song_drag.dart';
 import 'song_row.dart';
 import 'song_store.dart';
 import 'theme.dart';
@@ -259,7 +260,7 @@ class _FolderTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    Widget tab(String label, String? path) {
+    Widget tab(String label, String? path, {bool over = false}) {
       final on = path == current;
       return Semantics(
         selected: on,
@@ -271,7 +272,7 @@ class _FolderTabs extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 11),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(width: 2, color: c.accentOnBg.withValues(alpha: on ? 1 : 0)))),
+              decoration: BoxDecoration(color: c.accent.withValues(alpha: over ? 0.28 : 0), border: Border(bottom: BorderSide(width: 2, color: c.accentOnBg.withValues(alpha: on || over ? 1 : 0)))),
               child: Center(
                 widthFactor: 1,
                 child: ConstrainedBox(
@@ -297,7 +298,7 @@ class _FolderTabs extends StatelessWidget {
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 9),
-        child: Row(children: [tab('Tudo', null), for (final f in folders) tab(f.name, f.path)]),
+        child: Row(children: [tab('Tudo', null), for (final f in folders) FolderDrop(key: ValueKey(f.path), folder: f, builder: (_, over) => tab(f.name, f.path, over: over))]),
       ),
     );
   }

@@ -115,7 +115,11 @@ class MainActivity : FlutterActivity() {
                     result.success(openPlayer)
                     openPlayer = false
                 }
-                "places" -> background(result) { files.places(call.argument<Number>("id")!!.toLong()) }
+                "places" -> background(result) { files.places(call.argument<Number>("id")!!.toLong(), brief = call.argument<Boolean>("brief") == true) }
+                "openAccess" -> {
+                    files.openAccess()
+                    result.success(null)
+                }
                 "moveFile" -> files.move(call.argument<Number>("id")!!.toLong(), call.argument<String>("to")!!, result)
                 "copyFile" -> files.copy(call.argument<Number>("id")!!.toLong(), call.argument<String>("to")!!, result)
                 "deleteFile" -> files.delete(call.argument<Number>("id")!!.toLong(), result)
