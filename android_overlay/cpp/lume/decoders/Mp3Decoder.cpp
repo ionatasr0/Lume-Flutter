@@ -320,7 +320,7 @@ bool Mp3Decoder::open(Source* src, std::string* error) {
     info_.totalFrames = endDecoded_ - skipStart_;
     info_.codec = h.lsf ? (h.mpeg25 ? "MP3 (MPEG-2.5)" : "MP3 (MPEG-2)") : "MP3";
     int64_t bytes = offsets_.back() - offsets_.front();
-    info_.bitrateKbps = info_.totalFrames > 0 ? (int)(bytes * 8 * h.sampleRate / std::max<int64_t>(1, decodedTotal) / 1000) : h.bitrate;
+    info_.bitrateKbps = info_.totalFrames > 0 ? (int)((bytes * 8 * h.sampleRate / std::max<int64_t>(1, decodedTotal) + 500) / 1000) : h.bitrate;
     pcm_.assign((size_t)1152 * 2, 0.f);
     frameBuf_.assign(2048, 0);
     res_.reserve(8192);

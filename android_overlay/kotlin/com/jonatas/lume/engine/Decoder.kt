@@ -9,6 +9,8 @@ internal interface Decoder {
     val rate: Int
     /** Precisão do arquivo; 0 quando o formato não tem uma (MP3, AAC…). */
     val bits: Int
+    /** Taxa média do som, sem capa nem tags; 0 quando não dá para saber. */
+    val kbps: Int
     val frames: Long
     /** Os mesmos nomes nos dois decodificadores: "FLAC", "ALAC", "AAC", "Opus"… */
     val codec: String
@@ -28,6 +30,7 @@ internal class LumeDecoder private constructor(private val handle: Long, info: L
     override val rate = info[0].toInt()
     override val bits = info[2].toInt()
     override val frames = info[3]
+    override val kbps = info[4].toInt()
     override val codec: String = LumeNative.codec(handle)
     override val wide = bits > 16 || bits == 0
 

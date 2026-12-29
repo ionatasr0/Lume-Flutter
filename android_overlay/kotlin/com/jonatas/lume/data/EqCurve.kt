@@ -76,6 +76,8 @@ object EqPresets {
         // O neutro do app visto como equalizador: a diferença entre a Harman e a JM-1.
         "JM-1" to EqCurve.hz.map { EqCurve.tenth(HeadphoneFit.at(HeadphoneFit.JM1_FROM_HARMAN, it)) },
         "Graves" to ten(6f, 5f, 4f, 2f, 0f, 0f, 0f, 0f, 0f, 0f),
+        // Só o que fica abaixo do bumbo: o tremor de 20 a 60 Hz sobe, e do corpo para cima nada muda.
+        "Subgraves" to ten(9f, 6f, 1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
         "Voz" to ten(-2f, -1f, 0f, 2f, 4f, 4f, 3f, 1f, 0f, -1f),
         "Agudos" to ten(0f, 0f, 0f, 0f, 0f, 1f, 2f, 3f, 4f, 5f),
         // Formas vistas de lado: V (graves e agudos em cima), U (a mesma ideia, mais suave), M (dois picos) e W.

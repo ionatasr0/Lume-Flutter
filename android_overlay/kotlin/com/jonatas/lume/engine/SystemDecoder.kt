@@ -21,6 +21,7 @@ internal class SystemDecoder private constructor(
     private val codecApi: MediaCodec,
     track: MediaFormat,
     mime: String,
+    bytes: Long,
 ) : Decoder {
     override val system = true
     private val info = MediaCodec.BufferInfo()
@@ -50,6 +51,9 @@ internal class SystemDecoder private constructor(
         track.int(BITS, 0).takeIf { it > 0 } ?: if (encoding == AudioFormat.ENCODING_PCM_16BIT) 16 else 24
     } else 0
     override val frames = (if (track.containsKey(MediaFormat.KEY_DURATION)) track.getLong(MediaFormat.KEY_DURATION) else 0L) * rate / 1_000_000L
+    // Nem todo formato traz a taxa (o Opus não traz); aí vale o tamanho do arquivo dividido pela duração.
+    override val kbps = track.int(MediaFormat.KEY_BIT_RATE, 0).takeIf { it > 0 }?.let { (it + 500) / 1000 }
+        ?: if (frames > 0 && bytes > 0) (bytes * 8 * rate / frames / 1000).toInt() else 0
     override val wide = encoding != AudioFormat.ENCODING_PCM_16BIT
     private val channels = outChannels
 
@@ -205,7 +209,8 @@ internal class SystemDecoder private constructor(
                 codec = MediaCodec.createDecoderByType(mime)
                 codec.configure(format, null, null, 0)
                 codec.start()
-                SystemDecoder(extractor, codec, format, mime).takeIf { it.rate > 0 && it.frames > 0 && it.channels > 0 }
+                val bytes = runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull() ?: 0L
+                SystemDecoder(extractor, codec, format, mime, bytes).takeIf { it.rate > 0 && it.frames > 0 && it.channels > 0 }
             } catch (_: Exception) {
                 null
             }.also {
@@ -226,6 +231,8 @@ internal class SystemDecoder private constructor(
             MediaFormat.MIMETYPE_AUDIO_RAW -> if (track.int(MediaFormat.KEY_PCM_ENCODING, 0) == AudioFormat.ENCODING_PCM_FLOAT) "WAV float" else "WAV"
             MediaFormat.MIMETYPE_AUDIO_AAC -> "AAC"
             "audio/alac" -> "ALAC"
+            "audio/ac3" -> "Dolby Digital"
+            "audio/eac3", "audio/eac3-joc" -> "Dolby Digital Plus"
             "audio/x-ms-wma" -> "WMA"
             else -> mime.substringAfter('/').removePrefix("x-").uppercase()
         }

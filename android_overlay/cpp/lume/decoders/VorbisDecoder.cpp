@@ -80,7 +80,7 @@ bool VorbisDecoder::open(Source* src, std::string* error) {
     preroll_ = 2 * bs_[1];
     finishOpen(ogg_.lastGranule());
     info_.bitrateKbps = nominal > 0 ? nominal / 1000 : 0;
-    if (info_.bitrateKbps == 0 && total_ > 0) info_.bitrateKbps = (int)(src->size() * 8 * rate / total_ / 1000);
+    if (info_.bitrateKbps == 0 && total_ > 0) info_.bitrateKbps = (int)((src->size() - dataStart_) * 8 * rate / total_ / 1000);
     return true;
 }
 

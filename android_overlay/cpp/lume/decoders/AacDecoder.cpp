@@ -16,7 +16,7 @@ bool AacDecoder::open(Source* src, std::string* error) {
             return false;
         }
         if (!core_.configure(mp4_.config.data(), mp4_.config.size(), error)) return false;
-        info_.bitrateKbps = (int)(mp4_.bitrate() / 1000);
+        info_.bitrateKbps = (int)((mp4_.bitrate() + 500) / 1000);
         packets_ = std::move(mp4_.samples);
         timeScale_ = mp4_.timescale ? (double)core_.sampleRate() / mp4_.timescale : 1.0;
         skip_ = (int64_t)(mp4_.editSkip * timeScale_ + 0.5);
@@ -72,7 +72,7 @@ bool AacDecoder::openAdts(std::string* error) {
     if (!core_.configure(profile, rateIdx, chcfg, error)) return false;
     skip_ = 0;
     end_ = (int64_t)packets_.size() * 1024;
-    info_.bitrateKbps = (int)(bytes * 8 * core_.sampleRate() / std::max<int64_t>(1, end_) / 1000);
+    info_.bitrateKbps = (int)((bytes * 8 * core_.sampleRate() / std::max<int64_t>(1, end_) + 500) / 1000);
     return true;
 }
 

@@ -21,19 +21,23 @@ void main() {
     const mp3 = Song(id: 1, title: '', artist: '', albumId: 0, durationMs: 0, uri: '', format: 'MP3');
     expect(fileLine(flac, null), 'FLAC, sem perdas');
     expect(fileLine(m4a, null), 'M4A');
-    expect(fileLine(mp3, null), 'MP3, com compressão');
-    expect(fileLine(flac, (codec: 'FLAC', bits: 16, rate: 44100)), 'FLAC, 16 bits, 44,1 kHz');
-    expect(fileLine(flac, (codec: 'FLAC', bits: 24, rate: 48000)), 'FLAC, 24 bits, 48 kHz');
-    expect(fileLine(m4a, (codec: 'ALAC', bits: 16, rate: 44100)), 'ALAC, 16 bits, 44,1 kHz');
-    expect(fileLine(mp3, (codec: 'MP3', bits: 16, rate: 44100)), 'MP3, 44,1 kHz');
-    expect(fileLine(m4a, (codec: 'HE-AAC', bits: 16, rate: 22050)), 'HE-AAC, com compressão');
+    expect(fileLine(mp3, null), 'MP3');
+    expect(fileLine(flac, (codec: 'FLAC', bits: 16, rate: 44100, kbps: 900)), 'FLAC, 16 bits, 44,1 kHz');
+    expect(fileLine(flac, (codec: 'FLAC', bits: 24, rate: 48000, kbps: 900)), 'FLAC, 24 bits, 48 kHz');
+    expect(fileLine(m4a, (codec: 'ALAC', bits: 16, rate: 44100, kbps: 900)), 'ALAC, 16 bits, 44,1 kHz');
+    expect(fileLine(mp3, (codec: 'MP3', bits: 0, rate: 44100, kbps: 320)), 'MP3, 320 kbps');
+    expect(fileLine(m4a, (codec: 'HE-AAC', bits: 0, rate: 22050, kbps: 0)), 'HE-AAC');
+    expect(fileLine(mp3, (codec: 'MP3', bits: 0, rate: 44100, kbps: 0)), 'MP3, 44,1 kHz');
+    expect(fileLine(m4a, (codec: 'Opus', bits: 0, rate: 48000, kbps: 160)), 'Opus, 160 kbps');
+    expect(fileLine(m4a, (codec: 'Dolby Digital Plus', bits: 0, rate: 48000, kbps: 768)), 'Dolby Digital Plus, 768 kbps');
     expect(khz(22050), '22,05 kHz');
   });
 
   test('arquivo bem curto, para caber o nome do fone', () {
     const song = Song(id: 1, title: '', artist: '', albumId: 0, durationMs: 0, uri: '', format: 'FLAC', lossless: true);
-    expect(shortFileLine(song, (codec: 'FLAC', bits: 16, rate: 44100)), 'FLAC 16/44,1');
-    expect(shortFileLine(song, (codec: 'MP3', bits: 16, rate: 44100)), 'MP3, 44,1 kHz');
+    expect(shortFileLine(song, (codec: 'FLAC', bits: 16, rate: 44100, kbps: 900)), 'FLAC 16/44,1');
+    expect(shortFileLine(song, (codec: 'MP3', bits: 0, rate: 44100, kbps: 320)), 'MP3, 320 kbps');
+    expect(shortFileLine(song, (codec: 'Dolby Digital Plus', bits: 0, rate: 48000, kbps: 768)), 'Dolby, 768 kbps');
     expect(shortFileLine(song, null), 'FLAC, sem perdas');
   });
 

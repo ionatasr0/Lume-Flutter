@@ -11,6 +11,7 @@ import com.jonatas.lume.data.LumeSettings
 import com.jonatas.lume.data.PlaybackConfig
 import com.jonatas.lume.data.Track
 import com.jonatas.lume.data.UserStore
+import com.jonatas.lume.engine.LumeDecoder
 import com.jonatas.lume.engine.WmaNative
 import com.jonatas.lume.playback.OutputRoute
 import com.jonatas.lume.playback.ReplayGain
@@ -28,9 +29,15 @@ object FileFacts {
         return mapOf(
             "bytes" to bytes, "file" to File(track.dataPath).name, "path" to track.dataPath, "folder" to track.folderPath, "mime" to track.mimeType,
             "rate" to sound.rate, "bits" to sound.bits, "channels" to sound.channels,
-            "kbps" to if (track.durationMs > 0) (bytes * 8 / track.durationMs).toInt() else 0,
+            "kbps" to (kbps(context, track) ?: if (track.durationMs > 0) (bytes * 8 / track.durationMs).toInt() else 0),
             "plays" to (UserStore.data.value.playCounts[track.id] ?: 0),
         )
+    }
+
+    /** A mesma taxa que aparece no player. */
+    private fun kbps(context: Context, track: Track): Int? = LumeDecoder.open(context, track.uri)?.let {
+        it.close()
+        it.kbps.takeIf { kbps -> kbps > 0 }
     }
 
     private fun read(context: Context, track: Track, bytes: Long): Sound {

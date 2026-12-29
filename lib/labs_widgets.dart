@@ -250,10 +250,14 @@ class Band extends StatefulWidget {
 }
 
 class _BandState extends State<Band> {
-  static const _edge = 11.0;
+  /// Metade da bolinha; menor quando as barras ficam estreitas, para uma não cobrir a outra.
+  static double _edge(Size size) => min(11, size.width / 2 - 1);
   bool _held = false;
 
-  double _at(double y) => (12 - ((y - _edge) / (context.size!.height - 2 * _edge)).clamp(0.0, 1.0) * 24).roundToDouble();
+  double _at(double y) {
+    final edge = _edge(context.size!);
+    return (12 - ((y - edge) / (context.size!.height - 2 * edge)).clamp(0.0, 1.0) * 24).roundToDouble();
+  }
 
   void _hold(bool on) => setState(() => _held = on);
 
@@ -306,7 +310,7 @@ class _BandPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const edge = _BandState._edge;
+    final edge = _BandState._edge(size);
     final x = size.width / 2;
     final mid = size.height / 2;
     final y = mid - gain / 24 * (size.height - 2 * edge);

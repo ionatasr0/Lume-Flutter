@@ -12,6 +12,6 @@ O Lume é o decodificador padrão. Em Ajustes › Reprodução a pessoa pode esc
 
 A biblioteca lê as tags de WMA e APE diretamente nos cabeçalhos. A duração ASF pode diferir em milissegundos da saída efetiva. O seek WMA Lossless ainda pode percorrer a faixa desde o início.
 
-O teste de host test/PullTest.cpp gera seus próprios dados temporários e é executado no workflow. No Android, validar a faixa WMA Lossless estéreo 16 bits, um álbum FLAC contínuo, avançar e voltar com letras, fila, controles da tela de bloqueio, troca de saída e ajustes do Labs.
+O teste de host test/PullTest.cpp gera seus próprios dados temporários (o trecho Dolby de test/dolby.inc é um seno codificado só para ele) e é executado no workflow. No Android, validar a faixa WMA Lossless estéreo 16 bits, um álbum FLAC contínuo, avançar e voltar com letras, fila, controles da tela de bloqueio, troca de saída e ajustes do Labs.
 
 test/output.sh testa a saída no host: test/OutputTest.cpp cobre bytes iguais, velocidade, volume e posição; test/AAudioOutTest.cpp roda output/AAudioOut.cpp contra um AAudio de mentira.

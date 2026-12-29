@@ -4,6 +4,7 @@
 #include "../decoders/FlacDecoder.h"
 #include "../decoders/Mp3Decoder.h"
 #include "../decoders/AacDecoder.h"
+#include "../decoders/Ac3Decoder.h"
 #include "../decoders/VorbisDecoder.h"
 #include "../decoders/OpusDecoder.h"
 #include "../decoders/WmaDecoder.h"
@@ -63,10 +64,12 @@ std::unique_ptr<Decoder> createDecoder(Source* src, std::string* error) {
         case Format::Flac: d = std::make_unique<FlacDecoder>(); break;
         case Format::Mp3: d = std::make_unique<Mp3Decoder>(); break;
         case Format::Mp4: {
-            // AAC ou ALAC: olha o codec da faixa de áudio
+            // AAC, ALAC ou Dolby Digital: olha o codec da faixa de áudio
             Mp4Demuxer probe;
             std::string e;
-            if (probe.open(src, &e) && probe.codec == 0x616c6163 /* alac */) d = std::make_unique<AlacDecoder>();
+            const bool ok = probe.open(src, &e);
+            if (ok && probe.codec == 0x616c6163 /* alac */) d = std::make_unique<AlacDecoder>();
+            else if (ok && Ac3Decoder::handles(probe.codec)) d = std::make_unique<Ac3Decoder>();
             else d = std::make_unique<AacDecoder>(false);
             break;
         }

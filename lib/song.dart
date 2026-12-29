@@ -81,7 +81,7 @@ String clock(Duration d) {
 }
 
 /// O que o motor contou do arquivo que está aberto.
-typedef Heard = ({String codec, int bits, int rate});
+typedef Heard = ({String codec, int bits, int rate, int kbps});
 
 /// O arquivo em palavras. Só diz o que se sabe: campo nulo é o que ninguém confirmou.
 class SoundFile {
@@ -100,7 +100,7 @@ class SoundFile {
                   : null;
       return SoundFile._(label, null, lossless, null, 0, 0);
     }
-    final (:codec, :bits, :rate) = heard;
+    final (:codec, :bits, :rate, :kbps) = heard;
     final lossless = switch (codec) {
       'FLAC' || 'ALAC' || 'APE' || 'WMA Lossless' || 'WAV float' => true,
       // WAV de 8 bits pode ser de telefonia, comprimido: o motor não diz qual é.
@@ -116,13 +116,14 @@ class SoundFile {
       _ when codec.startsWith('WMA v') => 'WMA',
       _ => codec,
     };
-    final numbers = [if (lossless != false && bits > 0) '$bits bits', if (rateKnown) khz(rate)];
+    // Com compressão, o que diz algo é a taxa média; sem perdas, os bits e a taxa de amostras.
+    final numbers = lossless == false && kbps > 0 ? ['$kbps kbps'] : [if (lossless != false && bits > 0) '$bits bits', if (rateKnown) khz(rate)];
     return SoundFile._(label, numbers.isEmpty ? null : numbers.join(', '), lossless, codec, bits, rate);
   }
 
   final String label;
 
-  /// "16 bits, 44,1 kHz" ou "44,1 kHz".
+  /// "16 bits, 44,1 kHz" ou "320 kbps".
   final String? numbers;
   final bool? lossless;
 
@@ -134,8 +135,8 @@ class SoundFile {
   /// Até 24 bits inteiros (ou 32 em float) passam pelo motor sem arredondar.
   bool get exact => lossless == true && codec != null && ((bits >= 1 && bits <= 24) || (codec == 'WAV float' && bits == 32));
 
-  /// O arquivo numa frase: "FLAC, 16 bits, 44,1 kHz".
-  String get line => [label, ?(numbers ?? switch (lossless) { true => 'sem perdas', false => 'com compressão', null => null })].join(', ');
+  /// O arquivo numa frase: "FLAC, 16 bits, 44,1 kHz", "Opus, 160 kbps".
+  String get line => [label, ?(numbers ?? (lossless == true ? 'sem perdas' : null))].join(', ');
 }
 
 String fileLine(Song song, Heard? heard) => SoundFile(song, heard).line;
@@ -150,6 +151,7 @@ String khz(int rate) {
 /// O arquivo bem curto, para quando o nome do fone é comprido: "FLAC 16/44,1".
 String shortFileLine(Song song, Heard? heard) {
   final full = fileLine(song, heard);
+  if (full.startsWith('Dolby ')) return heard!.kbps > 0 ? 'Dolby, ${heard.kbps} kbps' : 'Dolby';
   return heard != null && full.endsWith(' kHz') && full.contains(' bits, ') ? '${full.split(',').first} ${heard.bits}/${khz(heard.rate).replaceFirst(' kHz', '')}' : full;
 }
 

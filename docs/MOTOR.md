@@ -6,7 +6,7 @@ A saída de áudio (AAudio) veio depois, da branch `claude/cool-goldberg-0tfygc`
 
 | Aqui (`android_overlay/`) | No Lume (`app/src/main/`) |
 |---|---|
-| `cpp/lume/` | igual, sem mudanças |
+| `cpp/lume/` | igual, menos o que está abaixo |
 | `kotlin/com/jonatas/lume/engine/` | igual à branch do AAudio, mais a contagem de falhas de som |
 | `kotlin/com/jonatas/lume/playback/` | veja abaixo |
 | `kotlin/com/jonatas/lume/data/` | igual, só os arquivos que o motor e a biblioteca usam |
@@ -22,6 +22,8 @@ Os arquivos guardados no aparelho mudaram de nome junto. `LumeApp.kt` renomeia o
 
 ## O que mudou na cópia
 
+- `cpp/lume/decoders/Ac3Core`, `Ac3Decoder` e `ac3_tables.inc` (0.22.0): Dolby Digital e Dolby Digital Plus em M4A, escritos a partir da norma ETSI TS 102 366. Do Atmos toca a base 5.1, misturada em estéreo; a posição dos objetos é ignorada. O acoplamento avançado (E.2.5) usa só as amplitudes, e o encobrimento de pré-ruído (E.2.7) não é feito.
+- `engine/`: a taxa média (`kbps`) acompanha o que o motor conta do arquivo.
 - `engine/PcmOut.kt`, `AAudioSink.kt`, `TrackSink.kt` e `cpp/lume/output/`: `underruns()`, a contagem de falhas de som, e `api`, a saída que abriu, para o Diagnóstico.
 - `playback/LumePlayer.kt`
   - `lastError`, `underruns` e `waitingFocus`, só para leitura.

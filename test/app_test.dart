@@ -14,6 +14,7 @@ import 'package:lume_mini/floating.dart';
 import 'package:lume_mini/karaoke.dart';
 import 'package:lume_mini/labs.dart';
 import 'package:lume_mini/labs_eq.dart';
+import 'package:lume_mini/labs_eq_full.dart';
 import 'package:lume_mini/labs_phone.dart';
 import 'package:lume_mini/labs_screen.dart';
 import 'package:lume_mini/labs_widgets.dart';
@@ -296,7 +297,7 @@ void main() {
     messenger.setMockMethodCallHandler(const MethodChannel('lume/player'), (call) async {
       if (call.method != 'pulse') sent.add(call);
       return call.method == 'engine'
-          ? <String, Object?>{'active': true, 'codec': 'FLAC', 'bits': 24, 'rate': 48000, 'float': true, 'underruns': 0, 'output': 'Fone', 'api': 'AAudio'}
+          ? <String, Object?>{'active': true, 'codec': 'FLAC', 'bits': 24, 'rate': 48000, 'kbps': 900, 'float': true, 'underruns': 0, 'output': 'Fone', 'api': 'AAudio'}
           : null;
     });
     LyricsLink.receive(_config);
@@ -311,6 +312,7 @@ void main() {
         _preset('Quente', const [3, 3, 2, 1, 0, -1, -1, 0, 1, 1]),
         _preset('V', const [6, 5, 3, 0, -3, -3, 0, 3, 5, 6]),
         _preset('JM-1', const [-5, -4.4, -2.5, -0.8, 0.1, 0.6, 0, -0.8, -1.2, 4.6]),
+        _preset('Subgraves', const [9, 6, 1, 0, 0, 0, 0, 0, 0, 0]),
         for (final n in ['Graves', 'Voz', 'Agudos', 'U', 'M', 'W', 'Rock', 'Pop', 'Eletrônica', 'Acústico', 'Noite']) _preset(n, const [4, 3, 0, -1, 2, 4, 2, 0, 1, 3]),
       ],
       'saved': <Object?>[],
@@ -2014,7 +2016,7 @@ void main() {
     await open(tester);
     player
       ..apply({'output': {'kind': 'bluetooth', 'name': 'HUAWEI FreeBuds Lite 10i de Fulano', 'bitPerfect': false}})
-      ..heard.value = (id: 1, file: (codec: 'FLAC', bits: 24, rate: 192000));
+      ..heard.value = (id: 1, file: (codec: 'FLAC', bits: 24, rate: 192000, kbps: 900));
     shell(tester).openPlayer();
     await settle(tester);
     await shot(tester, '70-fone');
@@ -2089,6 +2091,68 @@ void main() {
     expect(find.text('Detalhe, 0 dB'), findsOneWidget);
   });
 
+  testWidgets('Labs: equalizador em tela cheia, com as 32 barras', (tester) async {
+    await openLabs(tester, 'Equalização');
+    final asked = <Object?>[];
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemChrome.setPreferredOrientations' || call.method == 'SystemChrome.setEnabledSystemUIMode') asked.add(call.arguments);
+      return null;
+    });
+    await reach(tester, find.text('Tela cheia'));
+    await tester.tap(find.text('Tela cheia'));
+    await settle(tester);
+    expect(asked, [['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'], 'SystemUiMode.immersiveSticky']);
+    // Numa janela dividida o Android não gira: em pé também precisa funcionar.
+    expect(find.byType(Band), findsNWidgets(32));
+    expect(tester.takeException(), isNull);
+    await shot(tester, '76-labs-eq-cheia-em-pe');
+    tester.view.physicalSize = const Size(2408, 1080);
+    tester.view.padding = const FakeViewPadding(left: 80);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Band), findsNWidgets(32));
+    LabsLink.useEq(LabsLink.presets.firstWhere((p) => p.name == 'Subgraves'));
+    await settle(tester);
+    await shot(tester, '77-labs-eq-cheia');
+
+    // Só a barra arrastada muda, até o fim da escala.
+    final before = labs().curve;
+    final bar = tester.getRect(find.byType(Band).at(20));
+    final hand = await tester.startGesture(bar.center);
+    for (var i = 0; i < 20; i++) {
+      await hand.moveBy(const Offset(0, 10));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await hand.up();
+    await settle(tester);
+    expect(labs().curve[20], -12);
+    expect([for (var i = 0; i < 32; i++) if (labs().curve[i] != before[i]) i], [20]);
+    await tester.tap(find.bySemanticsLabel('Aumentar'));
+    await settle(tester);
+    expect(labs().curve[20], -11);
+    await tester.tap(find.text('Básico').last);
+    await settle(tester);
+    expect(find.byType(Band), findsNWidgets(5));
+    await tester.tap(find.text('32 bandas').last);
+    await settle(tester);
+
+    // Travado, nada muda.
+    await tester.tap(find.bySemanticsLabel('Travar'));
+    await settle(tester);
+    final locked = labs().curve;
+    await tester.drag(find.byType(Band).at(3), const Offset(0, 80), warnIfMissed: false);
+    await tester.tap(find.bySemanticsLabel('Diminuir'), warnIfMissed: false);
+    await settle(tester);
+    expect(labs().curve, locked);
+
+    asked.clear();
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byType(FullEq), findsNothing);
+    expect(asked, [['DeviceOrientation.portraitUp', 'DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'], 'SystemUiMode.edgeToEdge']);
+    messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+  });
+
   testWidgets('Labs: equalizador travado, nada muda ao tocar', (tester) async {
     await openLabs(tester, 'Equalização');
     await tester.tap(find.bySemanticsLabel('Travar'));
@@ -2138,7 +2202,7 @@ void main() {
     expect(LabsLink.saved.value.single.name, 'Ônibus');
     expect(labs().preset, 'Ônibus');
     await reach(tester, find.text('Renomear'));
-    await tester.tap(find.text('Ver todos (16)'));
+    await tester.tap(find.text('Ver todos (17)'));
     await settle(tester);
     await shot(tester, '81-labs-presets');
     await reach(tester, find.text('Apagar'));

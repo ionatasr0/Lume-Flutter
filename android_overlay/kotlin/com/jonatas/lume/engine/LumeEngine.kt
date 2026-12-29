@@ -12,6 +12,7 @@ data class EngineStatus(
     val channels: Int = 0,
     val floatOutput: Boolean = false,
     val codec: String = "FLAC",
+    val kbps: Int = 0,
 )
 
 /** Estado do Lume. Não existe mais interruptor: o Lume é o único decodificador. */
@@ -19,8 +20,8 @@ object LumeEngine {
     private val _status = MutableStateFlow(EngineStatus())
     val status: StateFlow<EngineStatus> = _status
 
-    internal fun report(codec: String, bits: Int, rate: Int, channels: Int, float: Boolean) {
-        _status.value = EngineStatus(true, bits, rate, channels, float, codec)
+    internal fun report(status: EngineStatus) {
+        _status.value = status
     }
 
     fun clear() {

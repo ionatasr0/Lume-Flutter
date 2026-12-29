@@ -202,7 +202,7 @@ class LumePlayer extends ChangeNotifier {
     if (heard.value != null) return true;
     if (p['id'] != nowId.value || p['active'] != true || (p['positionMs'] as int) <= 0) return false;
     _listened = true;
-    heard.value = (id: nowId.value!, file: (codec: p['codec'] as String, bits: p['bits'] as int, rate: p['rate'] as int));
+    heard.value = (id: nowId.value!, file: (codec: p['codec'] as String, bits: p['bits'] as int, rate: p['rate'] as int, kbps: p['kbps'] as int));
     return true;
   }
 

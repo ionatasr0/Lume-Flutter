@@ -183,7 +183,7 @@ class PlayerBridge(private val context: Context, messenger: BinaryMessenger) :
     private fun pulse(): Map<String, Any?> = LumeEngine.status.value.let {
         mapOf(
             "id" to LumePlayer.current?.id, "positionMs" to LumePlayer.positionMs(), "underruns" to LumePlayer.underruns,
-            "active" to it.active, "codec" to it.codec, "bits" to it.bitsPerSample, "rate" to it.sampleRate, "speed" to LumePlayer.speed.toDouble(),
+            "active" to it.active, "codec" to it.codec, "bits" to it.bitsPerSample, "rate" to it.sampleRate, "kbps" to it.kbps, "speed" to LumePlayer.speed.toDouble(),
         )
     }
 

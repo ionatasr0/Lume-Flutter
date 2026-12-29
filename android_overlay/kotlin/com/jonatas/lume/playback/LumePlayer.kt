@@ -536,14 +536,14 @@ object LumePlayer {
                     pendingStartMs = 0L
                     recomputeNext()
                     reported = mark.status
-                    LumeEngine.report(mark.status.codec, mark.status.bitsPerSample, mark.status.sampleRate, mark.status.channels, mark.status.floatOutput)
+                    LumeEngine.report(mark.status)
                     changed(timeline = false, disc = true)
                     // O timer venceu quando esta já estava na fila da saída: para no primeiro instante dela.
                     if (stopAfterCurrent) pause()
                 }
             } else if (mark.status != reported) {
                 reported = mark.status
-                LumeEngine.report(mark.status.codec, mark.status.bitsPerSample, mark.status.sampleRate, mark.status.channels, mark.status.floatOutput)
+                LumeEngine.report(mark.status)
                 changed(timeline = false, disc = false)
             }
         }
@@ -670,7 +670,7 @@ object LumePlayer {
         val block = if (wide) 8 else 4
         var mediaFrame = 0L
         val durationMs = source.frames * 1000L / rate
-        val status = EngineStatus(true, source.bits, rate, 2, wide, source.codec)
+        val status = EngineStatus(true, source.bits, rate, 2, wide, source.codec, source.kbps)
         fun close() = source.close()
     }
 

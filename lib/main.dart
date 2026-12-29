@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'diary.dart';
 import 'floating.dart';
 import 'labs.dart';
+import 'labs_eq_full.dart';
 import 'library.dart';
 import 'look.dart';
 import 'lyrics.dart';
@@ -29,8 +30,7 @@ Future<void> main() async {
     Library.autoRest().then((on) => Rest.auto.value = on),
     Library.amoledRest().then((on) => Rest.amoled.value = on),
     Library.looseScroll().then((on) => Lab.looseScroll.value = on),
-    // Deita junto com o celular, respeitando o giro automático do Android; de ponta-cabeça, não.
-    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]),
+    freeTurn(),
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
   ).wait;
   LyricsLink.connect();

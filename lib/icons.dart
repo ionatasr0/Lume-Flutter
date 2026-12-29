@@ -140,6 +140,7 @@ abstract final class Glyphs {
   static final queue = Glyph(['M4,6 h12', 'M4,11 h12', 'M4,16 h7'], fill: ['M16,14 l4,2.5 l-4,2.5 Z']);
   static final timer = Glyph(['O12,13,8', 'M12,9 v4 l2.5,1.5', 'M9.5,2.5 h5']);
   static final grip = Glyph([], fill: ['O9,6,1.6', 'O15,6,1.6', 'O9,12,1.6', 'O15,12,1.6', 'O9,18,1.6', 'O15,18,1.6']);
+  static final expand = Glyph(['M4,9 V4 h5', 'M15,4 h5 v5', 'M20,15 v5 h-5', 'M9,20 H4 v-5']);
   static final close = Glyph(['M6,6 l12,12', 'M18,6 L6,18']);
   static final wave = Glyph(['M2.5,13 c2,0 2.6,-6.5 4.8,-6.5 S10,18 12,18 s2.6,-12 4.8,-12 S19.5,13 21.5,13'], width: 2.4);
   static final lyrics = Glyph(['M4,6 h16', 'M4,11 h11', 'M4,16 h14', 'M4,21 h8']);

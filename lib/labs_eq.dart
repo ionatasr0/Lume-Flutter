@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'dialogs.dart';
 import 'icons.dart';
 import 'labs.dart';
+import 'labs_eq_full.dart';
 import 'labs_screen.dart';
 import 'labs_widgets.dart';
 import 'player.dart';
@@ -50,7 +51,7 @@ class _EqPageState extends State<EqPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 10,
-              children: [_Views(_view, _see), Text(_view.about, style: context.c.small)],
+              children: [EqViews(_view, _see), Text(_view.about, style: context.c.small)],
             ),
           ),
           Pick((l) => (l.eqEnabled, l.eqLocked), (context, now) {
@@ -62,12 +63,18 @@ class _EqPageState extends State<EqPage> {
                   _Curve(_view, _part, on: on),
                   if (_view != EqView.basic) Padding(padding: const EdgeInsets.only(top: 6), child: _Parts(_view, _part, _open)),
                   const SizedBox(height: 14),
-                  Dim(locked, child: _Bars(_view, _part, _chosen, (i) => setState(() => _chosen = i), on: on)),
+                  Dim(locked, child: EqBars(_view, _view.bars(_part), _chosen, (i) => setState(() => _chosen = i), on: on)),
                 ],
               ),
             );
           }),
           _Fine(_view, _chosen),
+          SettingsRow(
+            'Tela cheia',
+            'Deitado, com todas as barras de uma vez.',
+            trailing: Drawn(Glyphs.expand, size: 22, color: context.c.accentOnBg),
+            onTap: () => openFullEq(context),
+          ),
         ]),
         const SettingsSection('Presets', _Presets()),
         SettingsSection(
@@ -119,8 +126,8 @@ class _Header extends StatelessWidget {
       });
 }
 
-class _Views extends StatelessWidget {
-  const _Views(this.now, this.onPick);
+class EqViews extends StatelessWidget {
+  const EqViews(this.now, this.onPick, {super.key});
 
   final EqView now;
   final ValueChanged<EqView> onPick;
@@ -218,37 +225,43 @@ class _Parts extends StatelessWidget {
   }
 }
 
-class _Bars extends StatelessWidget {
-  const _Bars(this.view, this.part, this.chosen, this.onChoose, {required this.on});
+class EqBars extends StatelessWidget {
+  const EqBars(this.view, this.bars, this.chosen, this.onChoose, {super.key, required this.on, this.tall = false});
 
   final EqView view;
-  final int part;
+  final List<int> bars;
   final int chosen;
   final ValueChanged<int> onChoose;
   final bool on;
+
+  /// Ocupa toda a altura que tiver.
+  final bool tall;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     return Row(
       children: [
-        for (final i in view.bars(part))
+        for (final i in bars)
           Expanded(
             key: ValueKey(i),
             child: Pick((l) => l.curve[i], (context, gain) {
               final color = i == chosen ? c.text : c.muted;
               // Letra grande no Android não pode juntar os números de barras vizinhas.
-              Widget fit(String text, TextStyle style) => FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, style: style));
+              Widget fit(String text, TextStyle style) {
+                final fitted = FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, style: style));
+                // Com muitas barras, a altura é fixa: número encolhido não desalinha a barra dele das outras.
+                return tall ? Container(height: 20, padding: const EdgeInsets.symmetric(horizontal: 1), alignment: Alignment.center, child: fitted) : fitted;
+              }
+
+              final band = Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Band(name: view.fullName(i), gain: gain, onChange: (db) => LabsLink.setBar(view, i, db), onTouch: () => onChoose(i), enabled: on, chosen: i == chosen),
+              );
               return Column(
                 children: [
                   fit(decibels(gain), c.button.weight(600).copyWith(fontSize: 13, color: color)),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: SizedBox(
-                      height: 190,
-                      child: Band(name: view.fullName(i), gain: gain, onChange: (db) => LabsLink.setBar(view, i, db), onTouch: () => onChoose(i), enabled: on, chosen: i == chosen),
-                    ),
-                  ),
+                  if (tall) Expanded(child: band) else SizedBox(height: 202, child: band),
                   fit(view.name(i), c.tiny.copyWith(color: color)),
                 ],
               );

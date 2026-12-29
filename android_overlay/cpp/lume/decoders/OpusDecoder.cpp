@@ -58,7 +58,7 @@ bool OpusDecoder::open(Source* src, std::string* error) {
     origin_ = preSkip;
     preroll_ = 3840;
     finishOpen(ogg_.lastGranule());
-    if (total_ > 0) info_.bitrateKbps = (int)(src->size() * 8 * 48000 / total_ / 1000);
+    if (total_ > 0) info_.bitrateKbps = (int)(((src->size() - dataStart_) * 8 * 48000 / total_ + 500) / 1000)   /* sem a capa e as tags */;
     return true;
 }
 

@@ -98,7 +98,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('lume/player'), (call) async {
       asked++;
       // Na primeira pergunta o motor ainda conta da faixa anterior.
-      return {'id': asked == 1 ? 1 : 2, 'positionMs': 500, 'underruns': 0, 'active': true, 'codec': 'FLAC', 'bits': asked == 1 ? 24 : 16, 'rate': 44100};
+      return {'id': asked == 1 ? 1 : 2, 'positionMs': 500, 'underruns': 0, 'active': true, 'codec': 'FLAC', 'bits': asked == 1 ? 24 : 16, 'rate': 44100, 'kbps': 900};
     });
     final p = fresh()..apply({...state(ids: [1, 2], index: 1, upcoming: []), 'playing': true});
     await Future<void>.delayed(const Duration(milliseconds: 450));
