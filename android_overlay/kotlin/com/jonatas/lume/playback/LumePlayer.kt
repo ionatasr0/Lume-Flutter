@@ -17,15 +17,18 @@ import android.widget.Toast
 import com.jonatas.lume.data.LumeSettings
 import com.jonatas.lume.engine.EngineStatus
 import com.jonatas.lume.engine.FxProcessor
-import com.jonatas.lume.engine.LumeNative
+import com.jonatas.lume.engine.Decoder
+import com.jonatas.lume.engine.LumeDecoder
 import com.jonatas.lume.engine.LumeEngine
 import com.jonatas.lume.engine.PcmOut
+import com.jonatas.lume.engine.SystemDecoder
 import java.util.UUID
 import java.util.concurrent.locks.LockSupport
 
 /**
- * O player do Lume, inteiro: fila, aleatório, repetição, foco de áudio e a thread que lê o PCM do
- * Lume e entrega à saída ([PcmOut]). Não há Media3, MediaCodec nem outro decodificador.
+ * O player do Lume, inteiro: fila, aleatório, repetição, foco de áudio e a thread que lê o PCM de um
+ * [Decoder] e entrega à saída ([PcmOut]). Quem abre o arquivo é o motor Lume ou, se a pessoa escolheu
+ * nos Ajustes, o decodificador do Android; um nunca entra no lugar do outro sozinho. Não há Media3.
  *
  * Tudo o que muda a fila ou o estado roda na thread principal. A thread de áudio só lê o que a
  * principal publica ([cmd] e [nextItem]) e devolve "marcas" (qual faixa e qual quadro foi escrito
@@ -103,6 +106,14 @@ object LumePlayer {
     val outputApi: String? get() = if (inited) out.api else null
 
     @Volatile var skipSilence = false
+
+    /** O timer venceu no meio da música: ela toca até o fim e a fila para, já na próxima. */
+    var stopAfterCurrent = false
+        set(on) {
+            if (field == on) return
+            field = on
+            recomputeNext()
+        }
 
     var volume: Float
         get() = userVolume
@@ -394,6 +405,11 @@ object LumePlayer {
         changed(timeline = false, disc = true)
     }
 
+    /** A pessoa trocou de decodificador: a música que está aberta continua do mesmo ponto, já com o novo. */
+    fun reopen() {
+        if (inited && current != null && !isEnded) seekTo(idx, positionMs())
+    }
+
     /** Depois de cada pedido de bit perfect ao Android: reabre a saída, sem perder o ponto da música. */
     fun setBitPerfect(on: Boolean) {
         if (!inited) return
@@ -426,7 +442,7 @@ object LumePlayer {
     }
 
     private fun recomputeNext() {
-        nextItem = queue.getOrNull(nextIndex(auto = true))
+        nextItem = if (stopAfterCurrent) null else queue.getOrNull(nextIndex(auto = true))
     }
 
     // ── Publicação para a thread de áudio ──
@@ -521,6 +537,8 @@ object LumePlayer {
                     reported = mark.status
                     LumeEngine.report(mark.status.codec, mark.status.bitsPerSample, mark.status.sampleRate, mark.status.channels, mark.status.floatOutput)
                     changed(timeline = false, disc = true)
+                    // O timer venceu quando esta já estava na fila da saída: para no primeiro instante dela.
+                    if (stopAfterCurrent) pause()
                 }
             } else if (mark.status != reported) {
                 reported = mark.status
@@ -542,6 +560,13 @@ object LumePlayer {
     private fun onQueueEnded() {
         eosOut = -1L
         eosWaitedMs = 0L
+        if (stopAfterCurrent) {
+            // Fim pedido pelo timer: a fila não acabou, e tocar de novo segue da próxima.
+            val next = nextIndex(auto = true)
+            wantPlay = false
+            abandonFocus()
+            if (next >= 0) return seekTo(next, 0L)
+        }
         isEnded = true
         abandonFocus()
         publishPlay()
@@ -637,43 +662,35 @@ object LumePlayer {
 
     private class Session(
         val item: Item,
-        val handle: Long,
-        val rate: Int,
-        val wide: Boolean,
-        frames: Long,
-        codec: String,
-        bits: Int,
+        val source: Decoder,
     ) {
+        val rate = source.rate
+        val wide = source.wide
         val block = if (wide) 8 else 4
         var mediaFrame = 0L
-        val durationMs = frames * 1000L / rate
-        val status = EngineStatus(true, bits, rate, 2, wide, codec)
-        fun close() = LumeNative.close(handle)
+        val durationMs = source.frames * 1000L / rate
+        val status = EngineStatus(true, source.bits, rate, 2, wide, source.codec)
+        fun close() = source.close()
     }
 
+    private val system get() = LumeSettings.playback.value.systemDecoder
+    private fun cannotOpen(which: String) =
+        if (system) "O decodificador do sistema não abre $which. O Lume abre: troque em Ajustes › Reprodução"
+        else "O motor Lume não conseguiu abrir $which"
+
     private fun openSession(item: Item, startMs: Long): Session? {
-        if (!LumeNative.available) return null
-        val handle = runCatching {
-            app.contentResolver.openFileDescriptor(item.uri, "r")?.use { LumeNative.open(it.fd) }
-        }.getOrNull() ?: 0L
-        if (handle == 0L) return null
-        val meta = LumeNative.info(handle)
-        val rate = meta[0].toInt()
-        val bits = meta[2].toInt()
-        val frames = meta[3]
-        if (rate <= 0 || frames <= 0) { LumeNative.close(handle); return null }
-        val wide = bits > 16 || bits == 0
-        val s = Session(item, handle, rate, wide, frames, LumeNative.codec(handle), bits)
+        val source = (if (system) SystemDecoder.open(app, item.uri) else LumeDecoder.open(app, item.uri)) ?: return null
+        val s = Session(item, source)
         if (startMs > 0) {
-            val frame = startMs * rate / 1000L
-            if (frame < frames && LumeNative.seek(handle, frame)) s.mediaFrame = frame
+            val frame = startMs * source.rate / 1000L
+            if (frame < source.frames && source.seek(frame)) s.mediaFrame = frame
         }
         return s
     }
 
     private fun seekSession(s: Session, startMs: Long): Boolean {
         val frame = (startMs * s.rate / 1000L).coerceAtLeast(0L)
-        if (!LumeNative.seek(s.handle, frame)) return false
+        if (!s.source.seek(frame)) return false
         s.mediaFrame = frame
         return true
     }
@@ -701,7 +718,7 @@ object LumePlayer {
                 silentFrames = 0L
                 out.flush()
                 fx.reset()
-                val sameItem = session != null && c.item != null && session.item.key == c.item.key
+                val sameItem = session != null && c.item != null && session.item.key == c.item.key && session.source.system == system
                 if (sameItem && seekSession(session!!, c.startMs)) {
                     // Mesma faixa: só andou no arquivo, sem reabrir.
                 } else {
@@ -711,7 +728,7 @@ object LumePlayer {
                     if (item != null) {
                         val opened = openSession(item, c.startMs)
                         if (opened == null) {
-                            main.post { if (cmd.gen == gen) fail("O motor Lume não conseguiu abrir esta faixa") }
+                            main.post { if (cmd.gen == gen) fail(cannotOpen("esta faixa")) }
                         } else if (!ensureOut(opened)) {
                             opened.close()
                             main.post { if (cmd.gen == gen) fail("O aparelho não abriu a saída de áudio") }
@@ -733,9 +750,9 @@ object LumePlayer {
             }
             out.play()
 
-            val n = LumeNative.read(s.handle, pcm, s.wide)
+            val n = s.source.read(pcm)
             if (n < 0) {
-                main.post { if (cmd.gen == gen) fail("Erro de leitura no motor Lume") }
+                main.post { if (cmd.gen == gen) fail(if (s.source.system) "Erro de leitura no decodificador do sistema" else "Erro de leitura no motor Lume") }
                 finished = true
                 continue
             }
@@ -751,7 +768,7 @@ object LumePlayer {
                 if (opened == null) {
                     eosOut = out.writtenFrames()
                     finished = true
-                    main.post { if (cmd.gen == gen) fail("O motor Lume não conseguiu abrir a próxima faixa") }
+                    main.post { if (cmd.gen == gen) fail(cannotOpen("a próxima faixa")) }
                     continue
                 }
                 if (opened.rate != s.rate || opened.wide != s.wide) {

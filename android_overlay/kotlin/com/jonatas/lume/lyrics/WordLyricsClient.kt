@@ -1,5 +1,6 @@
 package com.jonatas.lume.lyrics
 
+import com.jonatas.lume.data.LumeSettings
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -20,7 +21,7 @@ object WordLyricsClient {
     private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
     const val SOURCE = "Better Lyrics (online)"
 
-    /** Resultado da última busca, para Ajustes › Letras (ajuda a descobrir por que não veio). */
+    /** Resultado da última busca, para o Diagnóstico (ajuda a descobrir por que não veio). */
     @Volatile var lastStatus: String? = null
         private set
 
@@ -42,6 +43,7 @@ object WordLyricsClient {
             if (durationMs > 0) add("d" to (durationMs / 1000).toString())
             if (album.isNotBlank()) add("al" to album.trim())
         }
+        if (!LumeSettings.lyrics.value.online) return Result.Failed.also { lastStatus = "fonte da própria faixa" }
         val query = params.joinToString("&") { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8") }
         val conn = try {
             URL("$BASE?$query").openConnection() as HttpURLConnection

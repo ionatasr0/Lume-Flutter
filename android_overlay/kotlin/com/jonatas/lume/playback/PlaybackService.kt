@@ -42,6 +42,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -194,6 +196,15 @@ class PlaybackService : Service() {
         }
         scope.launch { LumeSettings.playback.collect { updateNormalization() } }
         scope.launch { UserStore.data.collect { refreshSession() } }
+        scope.launch { LumeSettings.playback.map { it.systemDecoder }.distinctUntilChanged().drop(1).collect { LumePlayer.reopen() } }
+        // Só a chegada ao zero pausa: quem já estava no mudo e deu play sabia disso.
+        scope.launch {
+            var before = 0
+            MediaVolume.watch(this@PlaybackService).collect { now ->
+                if (now.level == 0 && before > 0 && LumeSettings.playback.value.pauseAtZero) LumePlayer.pause()
+                before = now.level
+            }
+        }
         scope.launch {
             combine(playing, LumeSettings.sleepAt) { isPlaying, sleepAt ->
                 isPlaying || sleepAt != null
@@ -539,23 +550,24 @@ class PlaybackService : Service() {
 
     /** Timer de dormir, fades e posição salva para a retomada. */
     private fun tick() {
-        val sleepAt = LumeSettings.sleepAt.value
-        if (sleepAt != null && System.currentTimeMillis() >= sleepAt) {
+        val play = LumeSettings.playback.value
+        val due = LumeSettings.sleepAt.value?.let { System.currentTimeMillis() >= it } == true
+        val finishing = due && play.timerFinish && LumePlayer.isPlaying
+        if (due && !finishing) {
             LumePlayer.pause()
             LumeSettings.setSleepTimer(null)
         }
-        val cfg = LumeSettings.labs.value
-        val fadeIn = LumeSettings.playback.value.fadeIn
+        LumePlayer.stopAfterCurrent = finishing
         val duration = LumePlayer.durationMs()
-        val fadeMs = cfg.fadeSeconds * 1000L
         var fade = 1f
-        if (LumePlayer.isPlaying && duration > cfg.fadeSeconds * 3000L && fadeMs > 0) {
+        if (LumePlayer.isPlaying) {
             val pos = LumePlayer.positionMs()
-            if (cfg.fadeOut) {
-                val remaining = duration - pos
-                if (remaining < fadeMs) fade = minOf(fade, (remaining.toFloat() / fadeMs).coerceIn(0.03f, 1f))
+            // Numa faixa curta demais, o fade comeria boa parte dela.
+            fun step(seconds: Int, away: Long) {
+                if (seconds > 0 && duration > seconds * 3000L) fade = minOf(fade, (away / (seconds * 1000f)).coerceIn(0.03f, 1f))
             }
-            if (fadeIn && pos < fadeMs) fade = minOf(fade, (pos.toFloat() / fadeMs).coerceIn(0.03f, 1f))
+            step(play.fadeOut, duration - pos)
+            step(play.fadeIn, pos)
         }
         fadeFactor = fade
         applyVolume()

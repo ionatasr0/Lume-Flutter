@@ -132,6 +132,9 @@ class Library {
     return request;
   }
 
+  /// Quem ficou sem capa é perguntado de novo.
+  static void forgetEmptyArt() => _small.removeWhere((_, bytes) => bytes == null);
+
   static void _pump() {
     while (_running < 2 && _waiting.isNotEmpty) {
       final r = _waiting.removeLast();

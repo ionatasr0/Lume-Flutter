@@ -84,7 +84,7 @@ object FileFacts {
         val gain = if (deep) ReplayGain.factor(context, track.uri, play.normalize) else 1f
         return mapOf(
             "adjustments" to adjustments(LumeSettings.labs.value, play, gain, OutputRoute.bitPerfectActive.value),
-            "bitPerfectWanted" to play.bitPerfect, "sdk" to Build.VERSION.SDK_INT,
+            "bitPerfectWanted" to play.bitPerfect, "system" to play.systemDecoder, "sdk" to Build.VERSION.SDK_INT,
             "channels" to if (deep) read(context, track, track.sizeBytes).channels else null,
         )
     }
@@ -112,8 +112,8 @@ object FileFacts {
         if (c.karaoke) add("Karaokê")
         if (c.night > 0) add("Volume noturno")
         if (gain < 0.999f) add("Normalização de volume")
-        if (play.fadeIn) add("Fade de entrada")
-        if (c.fadeOut) add("Fade de saída")
+        if (play.fadeIn > 0) add("Fade de entrada")
+        if (play.fadeOut > 0) add("Fade de saída")
         if (c.skipSilence) add("Pular silêncios")
     }
 

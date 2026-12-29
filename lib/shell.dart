@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,7 +8,6 @@ import 'collection_page.dart';
 import 'dock.dart';
 import 'flight.dart';
 import 'folders_tab.dart';
-import 'icons.dart';
 import 'labs_screen.dart';
 import 'landscape.dart';
 import 'library.dart';
@@ -19,6 +19,7 @@ import 'playlist_editor.dart';
 import 'playlist_page.dart';
 import 'playlists.dart';
 import 'playlists_tab.dart';
+import 'prefs.dart';
 import 'queue_screen.dart';
 import 'rest.dart';
 import 'search_screen.dart';
@@ -28,18 +29,7 @@ import 'song_store.dart';
 import 'theme.dart';
 import 'tracks_screen.dart';
 
-enum LumeTab {
-  faixas('Faixas'),
-  colecao('Coleção'),
-  pastas('Pastas'),
-  playlists('Playlists'),
-  labs('Labs');
-
-  const LumeTab(this.label);
-  final String label;
-
-  Glyph get glyph => switch (this) { faixas => Glyphs.note, colecao => Glyphs.disc, pastas => Glyphs.folder, playlists => Glyphs.playlist, labs => Glyphs.flask };
-}
+export 'prefs.dart' show LumeTab;
 
 /// O corpo do app: as abas, a barra com o miniplayer e, por cima, o player e a fila.
 class Shell extends StatefulWidget {
@@ -67,7 +57,9 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
 
   late final rest = Rest(this, player: widget.player, slide: playerSlide, queue: queueSlide);
 
-  final pages = PageController();
+  /// As abas que aparecem, na ordem escolhida nos Ajustes. O app abre sempre em Faixas.
+  final tabs = ValueNotifier(PrefsLink.now.visibleTabs);
+  late final pages = PageController(initialPage: tabs.value.indexOf(LumeTab.faixas));
   final tab = ValueNotifier(LumeTab.faixas);
 
   /// Telas abertas por cima das abas (busca, ajustes…).
@@ -86,8 +78,20 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.player.nowId.addListener(_prepareArt);
+    PrefsLink.prefs.addListener(_arrangeTabs);
     widget.store.load();
     Library.listen(open: _wantPlayer, songsChanged: widget.store.refresh);
+  }
+
+  /// Mudou a ordem ou escondeu uma aba: a página aberta continua a mesma, no lugar novo.
+  void _arrangeTabs() {
+    final next = PrefsLink.now.visibleTabs;
+    if (listEquals(next, tabs.value)) return;
+    if (!next.contains(tab.value)) tab.value = LumeTab.faixas;
+    tabs.value = next;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && pages.hasClients) pages.jumpToPage(tabs.value.indexOf(tab.value));
+    });
   }
 
   /// Vem da janelinha: se o motor ainda não contou o que toca, espera.
@@ -116,6 +120,7 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.player.nowId.removeListener(_prepareArt);
+    PrefsLink.prefs.removeListener(_arrangeTabs);
     rest.dispose();
     playerSlide.dispose();
     queueSlide.dispose();
@@ -152,7 +157,8 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
   /// Do player para a aba Labs inteira.
   void openLabs() {
     playerSlide.close();
-    goTo(LumeTab.labs);
+    // Com a aba escondida, o Labs abre como uma tela.
+    tabs.value.contains(LumeTab.labs) ? goTo(LumeTab.labs) : openPage('labs', LabsScreen(player: widget.player, alone: true));
   }
 
   /// Do player ou da fila, os dois descem e a tela aparece por baixo.
@@ -175,16 +181,18 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
     _navigator.currentState?.popUntil((r) => r.isFirst);
     if (tab.value == to) return;
     tab.value = to;
-    _slidePages(to.index);
+    _slidePages(to);
   }
 
-  Future<void> _slidePages(int to) async {
+  Future<void> _slidePages(LumeTab tab) async {
+    final to = tabs.value.indexOf(tab);
+    if (Motion.still) return pages.jumpToPage(to);
     _jumping = true;
     // Aba longe: pula para a vizinha e só desliza o último passo, sem montar as do meio.
     final gap = to - pages.page!.round();
     if (gap.abs() > 1) pages.jumpToPage(to - gap.sign);
     await pages.animateToPage(to, duration: const Duration(milliseconds: 380), curve: Curves.easeInOutCubicEmphasized);
-    if (tab.value.index == to) _jumping = false;
+    if (this.tab.value == tab) _jumping = false;
   }
 
   bool get _canLeave => !queueSlide.isOpen && !playerSlide.isOpen && _depth.count.value == 0 && tab.value == LumeTab.faixas;
@@ -282,20 +290,25 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
         ],
       );
 
-  Widget _pages() => PageView(
-        controller: pages,
-        allowImplicitScrolling: true,
-        onPageChanged: (i) {
-          if (!_jumping) tab.value = LumeTab.values[i];
-        },
-        children: [
-          TracksScreen(player: widget.player, store: widget.store),
-          CollectionTab(player: widget.player, store: widget.store),
-          FoldersTab(player: widget.player, store: widget.store),
-          PlaylistsTab(player: widget.player, store: widget.store),
-          LabsScreen(player: widget.player),
-        ],
+  Widget _pages() => ValueListenableBuilder(
+        valueListenable: tabs,
+        builder: (context, tabs, _) => PageView(
+          controller: pages,
+          allowImplicitScrolling: true,
+          onPageChanged: (i) {
+            if (!_jumping) tab.value = tabs[i];
+          },
+          children: [for (final t in tabs) KeyedSubtree(key: ValueKey(t), child: _page(t))],
+        ),
       );
+
+  Widget _page(LumeTab tab) => switch (tab) {
+        LumeTab.faixas => TracksScreen(player: widget.player, store: widget.store),
+        LumeTab.colecao => CollectionTab(player: widget.player, store: widget.store),
+        LumeTab.pastas => FoldersTab(player: widget.player, store: widget.store),
+        LumeTab.playlists => PlaylistsTab(player: widget.player, store: widget.store),
+        LumeTab.labs => LabsScreen(player: widget.player),
+      };
 }
 
 /// O espaço das páginas, sem a lateral das abas.
@@ -343,8 +356,8 @@ class LiftRoute extends PageRouteBuilder<void> {
   LiftRoute(Widget page, {required String name})
       : super(
           settings: RouteSettings(name: name),
-          transitionDuration: const Duration(milliseconds: 420),
-          reverseTransitionDuration: const Duration(milliseconds: 260),
+          transitionDuration: Motion.time(420),
+          reverseTransitionDuration: Motion.time(260),
           pageBuilder: (context, _, _) => ColoredBox(color: context.c.bg, child: Material(type: MaterialType.transparency, child: page)),
           transitionsBuilder: (context, animation, _, child) => FadeTransition(
             opacity: CurvedAnimation(parent: animation, curve: const Interval(0, 0.52, curve: Curves.fastOutSlowIn), reverseCurve: Curves.linear),

@@ -17,6 +17,8 @@ data class UserData(
     val recent: List<Long> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
     val favoritePlaylists: Set<Long> = emptySet(),
+    /** Favoritas de um backup que ainda não estão neste aparelho. */
+    val missingFavorites: List<MissingTrack> = emptyList(),
 )
 
 /** O que é do usuário: favoritas, pastas favoritadas, contagem de plays, recentes e playlists. */
@@ -70,16 +72,22 @@ object UserStore {
             List(a.length()) { i ->
                 val o = a.getJSONObject(i)
                 val t = o.getJSONArray("tracks")
-                val m = o.optJSONArray("missing")
-                val missing = if (m == null) emptyList() else List(m.length()) { j ->
-                    val x = m.getJSONObject(j)
-                    MissingTrack(x.optString("p"), x.optString("t"), x.optString("a"), x.optLong("d", -1L))
-                }
-                Playlist(o.getLong("id"), o.getString("name"), List(t.length()) { t.getLong(it) }, missing, o.optString("cover").ifEmpty { null })
+                Playlist(o.getLong("id"), o.getString("name"), List(t.length()) { t.getLong(it) }, unpack(o.optJSONArray("missing")), o.optString("cover").ifEmpty { null })
             }
         }.getOrDefault(emptyList())
         val favLists = prefs.getStringSet("favorite_playlists", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
-        return UserData(favs, folders, counts, recent, playlists, favLists)
+        val missing = runCatching { unpack(JSONArray(prefs.getString("missing_favorites", "[]") ?: "[]")) }.getOrDefault(emptyList())
+        return UserData(favs, folders, counts, recent, playlists, favLists, missing)
+    }
+
+    /** O jeito de guardar uma faixa que não está neste aparelho, aqui e no backup. */
+    internal fun pack(list: List<MissingTrack>) = JSONArray().apply {
+        list.forEach { m -> put(JSONObject().put("p", m.path).put("t", m.title).put("a", m.artist).put("d", m.durationMs)) }
+    }
+
+    internal fun unpack(a: JSONArray?): List<MissingTrack> = if (a == null) emptyList() else List(a.length()) { j ->
+        val x = a.getJSONObject(j)
+        MissingTrack(x.optString("p"), x.optString("t"), x.optString("a"), x.optLong("d", -1L))
     }
 
     /** Grava num fio próprio: montar o JSON das contagens a cada música não trava a tela. */
@@ -103,9 +111,7 @@ object UserStore {
             next.playlists.forEach { p ->
                 val o = JSONObject().put("id", p.id).put("name", p.name).put("tracks", JSONArray().apply { p.trackIds.forEach { put(it) } })
                 if (p.cover != null) o.put("cover", p.cover)
-                if (p.missing.isNotEmpty()) o.put("missing", JSONArray().apply {
-                    p.missing.forEach { m -> put(JSONObject().put("p", m.path).put("t", m.title).put("a", m.artist).put("d", m.durationMs)) }
-                })
+                if (p.missing.isNotEmpty()) o.put("missing", pack(p.missing))
                 put(o)
             }
         }
@@ -116,6 +122,7 @@ object UserStore {
             .putString("recent", recent.toString())
             .putString("playlists", playlists.toString())
             .putStringSet("favorite_playlists", next.favoritePlaylists.map { it.toString() }.toSet())
+            .putString("missing_favorites", pack(next.missingFavorites).toString())
             .apply()
         // Backup automático em .m3u8 (só regrava se as playlists mudaram).
         runCatching { PlaylistBackup.onPersisted(next.playlists) }
@@ -187,16 +194,51 @@ object UserStore {
         return id
     }
 
+    /** Uma playlist como está no backup. */
+    class Restored(val name: String, val starred: Boolean, val cover: String?, val tracks: List<MissingTrack>)
+
+    /**
+     * Junta o que veio do backup ao que já existe: nada daqui se perde. Playlist com o mesmo nome fica na ordem
+     * do backup, com as faixas que só ela tinha depois. O que não está no aparelho espera em [resolveMissing].
+     */
+    fun restore(favorites: List<MissingTrack>, folders: Set<String>, playlists: List<Restored>, lib: Library?) = update { d ->
+        val matcher = lib?.let(PlaylistFiles::Matcher)
+        fun split(list: List<MissingTrack>): Pair<List<Long>, List<MissingTrack>> {
+            val found = list.map { it to matcher?.find(it.entry())?.id }
+            return found.mapNotNull { it.second }.distinct() to found.filter { it.second == null }.map { it.first }
+        }
+        val (liked, waiting) = split(favorites)
+        val now = d.playlists.toMutableList()
+        val starred = HashSet(d.favoritePlaylists)
+        var id = maxOf(System.currentTimeMillis(), (now.maxOfOrNull { it.id } ?: 0L) + 1)
+        for (p in playlists) {
+            val (ids, missing) = split(p.tracks)
+            val at = now.indexOfFirst { it.name.equals(p.name, ignoreCase = true) }
+            val mine = now.getOrNull(at)
+            val next = if (mine == null) Playlist(id++, p.name, ids, missing, p.cover)
+            else mine.copy(trackIds = (ids + mine.trackIds).distinct(), missing = (missing + mine.missing).distinct(), cover = mine.cover ?: p.cover)
+            if (at < 0) now.add(next) else now[at] = next
+            if (p.starred) starred += next.id
+        }
+        d.copy(
+            favorites = d.favorites + liked, missingFavorites = (d.missingFavorites + waiting).distinct(),
+            favoriteFolders = d.favoriteFolders + folders, playlists = now, favoritePlaylists = starred,
+        )
+    }
+
+    private fun MissingTrack.entry() = PlaylistFiles.Entry(path, title, artist, durationMs)
+
     /** Quando músicas novas chegam ao aparelho, as ausentes que passaram a existir entram na playlist. */
     fun resolveMissing(lib: Library) = update { d ->
-        if (d.playlists.none { it.missing.isNotEmpty() }) return@update d
+        if (d.missingFavorites.isEmpty() && d.playlists.none { it.missing.isNotEmpty() }) return@update d
         val matcher = PlaylistFiles.Matcher(lib)
-        d.copy(playlists = d.playlists.map { p ->
+        val favorites = d.missingFavorites.associateWith { matcher.find(it.entry()) }
+        d.copy(favorites = d.favorites + favorites.values.mapNotNull { it?.id }, missingFavorites = favorites.filterValues { it == null }.keys.toList(), playlists = d.playlists.map { p ->
             if (p.missing.isEmpty()) p else {
                 val found = ArrayList<Long>()
                 val still = ArrayList<MissingTrack>()
                 for (x in p.missing) {
-                    val t = matcher.find(PlaylistFiles.Entry(x.path, x.title, x.artist, x.durationMs))
+                    val t = matcher.find(x.entry())
                     if (t == null) still.add(x)
                     else if (t.id !in p.trackIds && t.id !in found) found.add(t.id)
                 }

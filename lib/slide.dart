@@ -81,6 +81,10 @@ class Slide extends ChangeNotifier {
   }
 
   Future<void> _animate(TickerFuture run, double end) async {
+    if (Motion.still) {
+      position.value = end;
+      return _moved();
+    }
     final measure = Smooth.begin(name);
     try {
       await run.orCancel;

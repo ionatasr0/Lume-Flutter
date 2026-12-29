@@ -21,8 +21,8 @@ import java.util.concurrent.Executors
 /**
  * Encontra a letra de uma música:
  * 1. arquivo escolhido à mão para ela (sempre vale);
- * 2. online (Better Lyrics, depois LRCLIB), sincronizada quando houver — só com "Buscar online"
- *    ligado, a rede liberada em Ajustes › Rede e privacidade e o aparelho com internet;
+ * 2. online (Better Lyrics, depois LRCLIB), sincronizada quando houver — só com a fonte "Online"
+ *    e o aparelho com internet;
  * 3. sem internet, com erro, demora (mais de [ONLINE_DEADLINE_MS]) ou sem resultado: a cópia
  *    online guardada no aparelho, se houver;
  * 4. senão, a do arquivo da música: .ttml/.lrc ao lado dela ou a letra embutida.
@@ -30,7 +30,7 @@ import java.util.concurrent.Executors
  * (ver [LyricsPriority]).
  *
  * O arquivo da música nunca é alterado: o que vem da internet fica em `files/lyrics` do app.
- * Quem desliga "Buscar online" fica só com as letras do aparelho, sem rede nem cópias online.
+ * Quem escolhe "Própria faixa" fica só com as letras do aparelho, sem rede nem cópias online.
  *
  * Para poupar rede e bateria: "não encontrada" online fica marcada por 7 dias, e letra só em
  * texto espera 7 dias antes de procurar de novo uma versão sincronizada.
@@ -66,8 +66,7 @@ object LyricsRepository {
     /** Com e sem internet são buscas diferentes: voltar a rede busca a online de novo. */
     private fun key(trackId: Long): String {
         val cfg = LumeSettings.lyrics.value
-        val online = cfg.useOnline && LumeSettings.network.value && Connectivity.online.value
-        return "$trackId|${cfg.sourcesKey}|$online"
+        return "$trackId|${cfg.online}|${cfg.online && Connectivity.online.value}"
     }
 
     fun peek(trackId: Long): Lyrics? = cache.get(key(trackId))
@@ -100,7 +99,7 @@ object LyricsRepository {
     /** Depois de autorizar uma pasta, tenta de novo as que não tinham letra. */
     fun forgetMissing() = synchronized(missing) { missing.clear() }
 
-    /** Ajustes › Letras › Apagar letras salvas. */
+    /** Só há letras vindas da internet nesta pasta: as escolhidas pela pessoa ficam onde estão. */
     suspend fun clearSaved(context: Context) = withContext(Dispatchers.IO) {
         init(context)
         cache.evictAll()
@@ -108,9 +107,9 @@ object LyricsRepository {
         dir.listFiles()?.forEach { it.delete() }
     }
 
-    fun savedCount(context: Context): Int {
+    fun savedBytes(context: Context): Long {
         init(context)
-        return dir.listFiles()?.count { it.extension == "lrc" || it.extension == "txt" || it.extension == "ttml" } ?: 0
+        return dir.listFiles()?.sumOf { it.length() } ?: 0L
     }
 
     /**
@@ -209,9 +208,9 @@ object LyricsRepository {
         }
         val local by lazy { findLocal(context, track, cfg) }
         if (choice == LyricsChoice.Track) local?.let { return it }
-        if (!cfg.useOnline) return local
-        val canFetch = LumeSettings.network.value && Connectivity.isOnline(context)
-        // Sem internet (ou rede não liberada): direto para a cópia guardada; a chave já separa
+        if (!cfg.online) return local
+        val canFetch = Connectivity.isOnline(context)
+        // Sem internet: direto para a cópia guardada; a chave já separa
         // esse caso, então quando a internet voltar a online é buscada de novo.
         val online = (if (canFetch) fetchWithDeadline(track, cfg, key, onRetryable) { local } else null)
             ?: saved(track, cfg)
@@ -247,7 +246,7 @@ object LyricsRepository {
     private fun saved(track: Track, cfg: LyricsConfig): Lyrics? =
         runCatching { online(track, cfg, network = false) {} }.getOrNull()
 
-    /** .ttml / .lrc ao lado da música e letra embutida, conforme os ajustes. */
+    /** .ttml / .lrc ao lado da música e letra embutida. */
     private fun findLocal(context: Context, track: Track, cfg: LyricsConfig): Lyrics? {
         val best = bestRank(cfg)
         var local: Lyrics? = null
@@ -256,34 +255,26 @@ object LyricsRepository {
             if (local.let { it == null || rank(l, cfg) > rank(it, cfg) }) local = l
             return rank(l, cfg) >= best
         }
-        if (cfg.useFiles) {
-            val ttml = sidecar(context, track, listOf(".ttml", ".TTML"))
-            if (keep(ttml?.let { TtmlParser.parse(it, "Arquivo .ttml da pasta") })) return local
-            val lrc = sidecar(context, track, listOf(".lrc", ".LRC", ".Lrc"))
-            if (keep(lrc?.let { LrcParser.parse(it, "Arquivo .lrc da pasta") })) return local
-        }
-        if (cfg.useEmbedded) {
-            val embedded = runCatching {
-                context.contentResolver.openInputStream(track.uri)?.use { EmbeddedLyrics.read(it) }
-            }.getOrNull()
-            if (!embedded.isNullOrBlank() && keep(parseAny(embedded, "Letra no arquivo"))) return local
-        }
+        val ttml = sidecar(context, track, listOf(".ttml", ".TTML"))
+        if (keep(ttml?.let { TtmlParser.parse(it, "Arquivo .ttml da pasta") })) return local
+        val lrc = sidecar(context, track, listOf(".lrc", ".LRC", ".Lrc"))
+        if (keep(lrc?.let { LrcParser.parse(it, "Arquivo .lrc da pasta") })) return local
+        val embedded = runCatching {
+            context.contentResolver.openInputStream(track.uri)?.use { EmbeddedLyrics.read(it) }
+        }.getOrNull()
+        if (!embedded.isNullOrBlank()) keep(parseAny(embedded, "Letra no arquivo"))
         return local
     }
 
     /** 2 = palavra por palavra, 1 = linha por linha, 0 = texto parado. */
-    fun rank(l: Lyrics, cfg: LyricsConfig): Int = when {
-        !cfg.synced || !l.isSynced -> 0
+    private fun rank(l: Lyrics, cfg: LyricsConfig): Int = when {
+        !l.isSynced -> 0
         cfg.wordByWord && l.synced.any { it.words.isNotEmpty() } -> 2
         else -> 1
     }
 
     /** O máximo de animação que os ajustes deixam mostrar. */
-    fun bestRank(cfg: LyricsConfig): Int = when {
-        !cfg.synced -> 0
-        cfg.wordByWord -> 2
-        else -> 1
-    }
+    private fun bestRank(cfg: LyricsConfig): Int = if (cfg.wordByWord) 2 else 1
 
     /** TTML ou LRC/texto, conforme o conteúdo. */
     private fun parseAny(text: String, source: String): Lyrics? =

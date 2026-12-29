@@ -20,24 +20,23 @@ enum class LumeTab(val key: String, val label: String) {
     Playlists("playlists", "Playlists"),
     Labs("labs", "Labs");
 
-    /** Sempre na barra, logo depois do Início: não entra na lista de abas dos Ajustes. */
-    val simpleOnly: Boolean get() = this == Colecao
-
     companion object {
         fun fromKey(k: String): LumeTab? = entries.firstOrNull { it.key == k }
     }
 }
 
 data class TabsConfig(
-    val order: List<LumeTab> = LumeTab.entries.filterNot { it.simpleOnly },
+    val order: List<LumeTab> = LumeTab.entries,
     val hidden: Set<LumeTab> = emptySet(),
 ) {
-    val visible: List<LumeTab> get() = order.filter { it == LumeTab.Inicio || it !in hidden }
-
-    /** Abas da barra: a Coleção (Álbuns e Artistas numa página só) entra logo depois do Início. */
-    @Suppress("UNUSED_PARAMETER")
-    fun visibleFor(simple: Boolean = true): List<LumeTab> =
-        visible.toMutableList().apply { add(indexOf(LumeTab.Inicio) + 1, LumeTab.Colecao) }
+    companion object {
+        /** A ordem guardada, sem repetir nem perder aba. A Coleção não era guardada: ficava sempre depois de Faixas. */
+        fun of(keys: List<String>): List<LumeTab> {
+            val order = keys.mapNotNull(LumeTab::fromKey).distinct().toMutableList()
+            if (LumeTab.Colecao !in order && LumeTab.Inicio in order) order.add(order.indexOf(LumeTab.Inicio) + 1, LumeTab.Colecao)
+            return (order + LumeTab.entries).distinct()
+        }
+    }
 }
 
 /** Ajustes Lume Labs. As 10 bandas de referência são convertidas para as bandas do aparelho. */
@@ -46,10 +45,7 @@ data class LabsConfig(
     val preset: String = "Plano",
     val gains: List<Float> = EqPresets.flat,
     val bass: Int = 0,
-    val fadeOut: Boolean = false,
-    val fadeSeconds: Int = 6,
     val skipSilence: Boolean = false,
-    /** Ligado: Lume. Desligado: codecs do Android. */
     /** Slowed: velocidade e tom juntos, em % (ex.: 85 = 0,85×). */
     val slowed: Boolean = false,
     val slowSpeed: Int = 85,
@@ -148,34 +144,22 @@ object EqPresets {
     const val MAX_DB = 12f
 }
 
-/** Tamanho do texto das letras (todas as linhas do mesmo tamanho, para a rolagem não pular). */
-enum class LyricsTextSize(val key: String, val label: String, val sp: Float) {
-    Small("p", "Pequeno", 20f),
-    Medium("m", "Médio", 24f),
-    Large("g", "Grande", 28f);
-
-    companion object {
-        fun fromKey(k: String?): LyricsTextSize = entries.firstOrNull { it.key == k } ?: Medium
-    }
-}
-
-/** Ajustes › Letras. */
+/** Ajustes › Biblioteca e tags › Letras. */
 data class LyricsConfig(
-    /** Letra acompanha a música. Desligado: texto fixo, sem ler a posição do player. */
-    val synced: Boolean = true,
     /** Palavra por palavra quando a letra tiver tempo por palavra; senão, linha por linha. */
     val wordByWord: Boolean = true,
     val glow: Boolean = true,
-    val textSize: LyricsTextSize = LyricsTextSize.Medium,
-    /** Onde buscar, nesta ordem. */
-    val useFiles: Boolean = true,
-    val useEmbedded: Boolean = true,
-    val useOnline: Boolean = true,
-    /** Guarda no aparelho as letras que vieram da internet. */
-    val saveOffline: Boolean = true,
+    /** Tamanho do texto, igual em todas as linhas para a rolagem não pular. */
+    val size: Int = 24,
+    /**
+     * Fonte preferida. Ligado: online, e sem conexão a da faixa. Desligado: só a letra que está na faixa
+     * ou ao lado dela, e o app não acessa a internet.
+     */
+    val online: Boolean = true,
 ) {
-    /** Muda quando muda DE ONDE a letra vem (aí vale buscar de novo). */
-    val sourcesKey: String get() = "$useFiles$useEmbedded$useOnline"
+    companion object {
+        val SIZES = 16..34
+    }
 }
 
 object LumeSettings {
@@ -194,13 +178,6 @@ object LumeSettings {
     val tabs: StateFlow<TabsConfig> = _tabs
     private val _lyrics = MutableStateFlow(LyricsConfig())
     val lyrics: StateFlow<LyricsConfig> = _lyrics
-
-    /** Ajustes › Rede e privacidade. Desligado por padrão: nada sai do aparelho. */
-    private val _network = MutableStateFlow(false)
-    val network: StateFlow<Boolean> = _network
-    /** Já respondeu à pergunta "Letras animadas online?". */
-    private val _onlineAsked = MutableStateFlow(false)
-    val onlineAsked: StateFlow<Boolean> = _onlineAsked
 
     /** Fim do timer de dormir (epoch ms) ou null. */
     private val _sleepAt = MutableStateFlow<Long?>(null)
@@ -275,22 +252,32 @@ object LumeSettings {
             headphoneBrand = prefs.getBoolean("look_headphone_brand", false),
             collectionCols = prefs.getInt("look_cols_collection", 1).coerceIn(1, 4),
         )
+        val oldFade = prefs.getInt("fade_seconds", 6)
         _playback.value = PlaybackConfig(
             resume = prefs.getBoolean("play_resume", true),
             pauseOnDisconnect = prefs.getBoolean("play_noisy", true),
-            fadeIn = prefs.getBoolean("play_fade_in", false),
+            // Até a 0.17 os dois fades dividiam os mesmos segundos e cada um tinha uma chave.
+            fadeIn = prefs.getInt("play_fade_in_s", if (prefs.getBoolean("play_fade_in", false)) oldFade else 0).coerceIn(0, PlaybackConfig.MAX_FADE),
+            fadeOut = prefs.getInt("play_fade_out_s", if (prefs.getBoolean("fade_out", false)) oldFade else 0).coerceIn(0, PlaybackConfig.MAX_FADE),
             normalize = NormalizeMode.fromKey(prefs.getString("play_normalize", null)),
             defaultTimer = prefs.getInt("play_timer", 30),
             labsStartFlat = prefs.getBoolean("labs_start_flat", false),
             bitPerfect = prefs.getBoolean("play_bit_perfect", false),
+            timerFinish = prefs.getBoolean("play_timer_finish", true),
+            showPhone = prefs.getBoolean("play_show_phone", true),
+            showFile = prefs.getBoolean("play_show_file", true),
+            systemDecoder = prefs.getBoolean("play_system_decoder", false),
+            pauseAtZero = prefs.getBoolean("play_pause_zero", true),
         )
         _library.value = LibraryConfig(
-            skipShort = prefs.getBoolean("lib_skip_short", true),
+            shortSeconds = prefs.getInt("lib_short_s", if (prefs.getBoolean("lib_skip_short", true)) 30 else 0).coerceIn(0, 120),
             whatsapp = prefs.getBoolean("lib_whatsapp", false),
             ignored = prefs.getStringSet("lib_ignored", emptySet()).orEmpty().toSet(),
             vault = prefs.getStringSet("lib_vault", emptySet()).orEmpty().toSet(),
             hideDuplicates = prefs.getBoolean("lib_hide_dupes", false),
             hiddenTracks = prefs.getStringSet("lib_hidden_tracks", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
+            merge = prefs.getString("lib_merge", null)?.split(',')?.mapNotNull(AlbumRule::fromKey)?.toSet() ?: LibraryConfig().merge,
+            folderArt = prefs.getBoolean("lib_folder_art", true),
         )
         _lightMode.value = LightMode.fromKey(prefs.getString("perf_light", null))
         val gains = prefs.getString("eq_gains", null)?.split(',')?.mapNotNull { it.toFloatOrNull() }
@@ -300,8 +287,6 @@ object LumeSettings {
             preset = prefs.getString("eq_preset", "Plano") ?: "Plano",
             gains = gains,
             bass = prefs.getInt("bass", 0),
-            fadeOut = prefs.getBoolean("fade_out", false),
-            fadeSeconds = prefs.getInt("fade_seconds", 6),
             skipSilence = prefs.getBoolean("skip_silence", false),
             slowed = prefs.getBoolean("fx_slowed", false),
             slowSpeed = prefs.getInt("fx_slow_speed", 85),
@@ -337,27 +322,24 @@ object LumeSettings {
             hpNeutral = prefs.getString("hp_neutral", null)
                 ?: if (prefs.getString("hp_mine", "").isNullOrBlank()) LabsConfig.HP_NEUTRAL_JM1 else "harman",
         )
-        // Ordem salva (abas que não existem mais são ignoradas) + as abas novas no fim.
-        val saved = prefs.getString("tabs_order", null)?.split(',')?.mapNotNull { LumeTab.fromKey(it) }?.distinct().orEmpty()
-        val order = (saved + LumeTab.entries).distinct().filterNot { it.simpleOnly }
+        val order = TabsConfig.of(prefs.getString("tabs_order", null)?.split(',').orEmpty())
         val hidden = prefs.getString("tabs_hidden", "")!!.split(',').mapNotNull { LumeTab.fromKey(it) }.toSet() - LumeTab.Inicio
         _tabs.value = TabsConfig(order, hidden)
         _lyrics.value = LyricsConfig(
-            synced = prefs.getBoolean("lyrics_synced", true),
             wordByWord = prefs.getBoolean("lyrics_word", true),
             glow = prefs.getBoolean("lyrics_glow", true),
-            textSize = LyricsTextSize.fromKey(prefs.getString("lyrics_size", null)),
-            useFiles = prefs.getBoolean("lyrics_src_files", true),
-            useEmbedded = prefs.getBoolean("lyrics_src_embedded", true),
-            useOnline = prefs.getBoolean("lyrics_src_online", true),
-            saveOffline = prefs.getBoolean("lyrics_save", true),
+            size = prefs.getInt("lyrics_size_sp", when (prefs.getString("lyrics_size", null)) { "p" -> 20; "g" -> 28; else -> 24 })
+                .coerceIn(LyricsConfig.SIZES.first, LyricsConfig.SIZES.last),
+            // Antes eram uma pergunta e duas chaves. Quem disse não, ou desligou uma delas, fica só com a da faixa.
+            online = prefs.getBoolean(
+                "lyrics_online",
+                prefs.getBoolean("lyrics_src_online", true) && prefs.getBoolean("network_allowed", !prefs.getBoolean("lyrics_online_asked", false)),
+            ),
         )
         _eqLibrary.value = EqLibrary(
             simple = EqLibrary.decode(prefs.getString("eq_saved", null), 10),
             pro = EqLibrary.decode(prefs.getString("pro_saved", null), 32),
         )
-        _network.value = prefs.getBoolean("network_allowed", false)
-        _onlineAsked.value = prefs.getBoolean("lyrics_online_asked", false)
         // Audio Lab › "Ao abrir o app: sempre Plano". Só na memória: o último preset continua salvo.
         if (_playback.value.labsStartFlat) {
             _labs.value = _labs.value.copy(preset = "Plano", gains = EqPresets.flat, bass = 0)
@@ -397,11 +379,17 @@ object LumeSettings {
         prefs.edit()
             .putBoolean("play_resume", next.resume)
             .putBoolean("play_noisy", next.pauseOnDisconnect)
-            .putBoolean("play_fade_in", next.fadeIn)
+            .putInt("play_fade_in_s", next.fadeIn)
+            .putInt("play_fade_out_s", next.fadeOut)
             .putString("play_normalize", next.normalize.key)
             .putInt("play_timer", next.defaultTimer)
             .putBoolean("labs_start_flat", next.labsStartFlat)
             .putBoolean("play_bit_perfect", next.bitPerfect)
+            .putBoolean("play_timer_finish", next.timerFinish)
+            .putBoolean("play_show_phone", next.showPhone)
+            .putBoolean("play_show_file", next.showFile)
+            .putBoolean("play_system_decoder", next.systemDecoder)
+            .putBoolean("play_pause_zero", next.pauseAtZero)
             .apply()
     }
 
@@ -411,7 +399,9 @@ object LumeSettings {
         LibraryRepository.refilter()
         if (!ready) return
         prefs.edit()
-            .putBoolean("lib_skip_short", next.skipShort)
+            .putInt("lib_short_s", next.shortSeconds)
+            .putString("lib_merge", next.merge.joinToString(",") { it.key })
+            .putBoolean("lib_folder_art", next.folderArt)
             .putBoolean("lib_whatsapp", next.whatsapp)
             .putStringSet("lib_ignored", next.ignored)
             .putStringSet("lib_vault", next.vault)
@@ -437,27 +427,11 @@ object LumeSettings {
         _lyrics.value = next
         if (!ready) return
         prefs.edit()
-            .putBoolean("lyrics_synced", next.synced)
             .putBoolean("lyrics_word", next.wordByWord)
             .putBoolean("lyrics_glow", next.glow)
-            .putString("lyrics_size", next.textSize.key)
-            .putBoolean("lyrics_src_files", next.useFiles)
-            .putBoolean("lyrics_src_embedded", next.useEmbedded)
-            .putBoolean("lyrics_src_online", next.useOnline)
-            .putBoolean("lyrics_save", next.saveOffline)
+            .putInt("lyrics_size_sp", next.size)
+            .putBoolean("lyrics_online", next.online)
             .apply()
-    }
-
-    fun answerOnlineLyrics(allow: Boolean) {
-        _onlineAsked.value = true
-        prefs.edit().putBoolean("lyrics_online_asked", true).apply()
-        setNetworkAllowed(allow)
-    }
-
-    fun setNetworkAllowed(allowed: Boolean) {
-        _network.value = allowed
-        if (!ready) return
-        prefs.edit().putBoolean("network_allowed", allowed).apply()
     }
 
     @Synchronized
@@ -483,8 +457,6 @@ object LumeSettings {
             .putString("eq_preset", next.preset)
             .putString("eq_gains", next.gains.joinToString(","))
             .putInt("bass", next.bass)
-            .putBoolean("fade_out", next.fadeOut)
-            .putInt("fade_seconds", next.fadeSeconds)
             .putBoolean("skip_silence", next.skipSilence)
             .putBoolean("fx_slowed", next.slowed)
             .putInt("fx_slow_speed", next.slowSpeed)

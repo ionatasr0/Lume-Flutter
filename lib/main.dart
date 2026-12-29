@@ -11,6 +11,7 @@ import 'look.dart';
 import 'lyrics.dart';
 import 'player.dart';
 import 'playlists.dart';
+import 'prefs.dart';
 import 'rest.dart';
 import 'shell.dart';
 import 'song_store.dart';
@@ -24,6 +25,7 @@ Future<void> main() async {
   PaintingBinding.instance.imageCache.maximumSizeBytes = 28 << 20;
   await (
     Look.load(),
+    PrefsLink.load(),
     Library.autoRest().then((on) => Rest.auto.value = on),
     Library.amoledRest().then((on) => Rest.amoled.value = on),
     Library.looseScroll().then((on) => Lab.looseScroll.value = on),
@@ -33,6 +35,7 @@ Future<void> main() async {
   ).wait;
   LyricsLink.connect();
   LabsLink.connect();
+  PrefsLink.connect();
   Playlists.connect();
   final player = LumePlayer()..connect();
   runApp(LumeApp(player: player, store: SongStore(player)));

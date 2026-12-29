@@ -7,29 +7,40 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OffsetLayer, RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lume_mini/floating.dart';
-import 'package:lume_mini/dock.dart';
 import 'package:lume_mini/art.dart';
+import 'package:lume_mini/collection_tab.dart';
+import 'package:lume_mini/dock.dart';
+import 'package:lume_mini/floating.dart';
 import 'package:lume_mini/karaoke.dart';
 import 'package:lume_mini/labs.dart';
+import 'package:lume_mini/labs_screen.dart';
 import 'package:lume_mini/labs_widgets.dart';
 import 'package:lume_mini/look.dart';
-import 'package:lume_mini/pro_eq.dart';
 import 'package:lume_mini/lyrics.dart';
 import 'package:lume_mini/lyrics_glimpse.dart';
-import 'package:lume_mini/lyrics_settings.dart';
-import 'package:lume_mini/move_sheet.dart';
-import 'package:lume_mini/song_editor.dart';
 import 'package:lume_mini/main.dart';
+import 'package:lume_mini/move_sheet.dart';
 import 'package:lume_mini/player.dart';
 import 'package:lume_mini/player_screen.dart';
 import 'package:lume_mini/playlist_editor.dart';
 import 'package:lume_mini/playlists.dart';
+import 'package:lume_mini/playlists_tab.dart';
+import 'package:lume_mini/prefs.dart';
+import 'package:lume_mini/pro_eq.dart';
 import 'package:lume_mini/rest.dart';
+import 'package:lume_mini/settings_about.dart';
+import 'package:lume_mini/settings_library.dart';
+import 'package:lume_mini/settings_look.dart';
+import 'package:lume_mini/settings_parts.dart';
+import 'package:lume_mini/settings_playback.dart';
+import 'package:lume_mini/settings_screen.dart';
+import 'package:lume_mini/settings_storage.dart';
 import 'package:lume_mini/shell.dart';
 import 'package:lume_mini/song_drawer.dart';
+import 'package:lume_mini/song_editor.dart';
 import 'package:lume_mini/song_store.dart';
 import 'package:lume_mini/theme.dart';
+import 'package:lume_mini/tracks_screen.dart';
 
 /// Com LUME_TELAS=pasta, cada parada do teste também vira uma imagem, para conferir a aparência.
 final _shots = Platform.environment['LUME_TELAS'];
@@ -116,15 +127,20 @@ Map<String, Object?> _lyrics({bool word = true, String origin = 'Online'}) {
   };
 }
 
-Map<String, Object?> _answer(Map<String, Object?>? lyrics, {String choice = 'Auto', bool hasFile = false, int shift = 0, bool couldImprove = false}) =>
-    {'lyrics': lyrics, 'choice': choice, 'hasFile': hasFile, 'shift': shift, 'couldImprove': couldImprove};
+Map<String, Object?> _answer(Map<String, Object?>? lyrics, {String choice = 'Auto', bool hasFile = false, int shift = 0}) =>
+    {'lyrics': lyrics, 'choice': choice, 'hasFile': hasFile, 'shift': shift};
 
 const _config = <String, Object?>{
-  'synced': true, 'word': true, 'glow': true, 'size': 'm', 'files': true, 'embedded': true, 'online': true, 'save': true, 'network': true, 'asked': true, 'internet': true,
+  'word': true, 'glow': true, 'size': 24, 'online': true, 'internet': true, //
+};
+
+const _settings = <String, Object?>{
+  'tabs': ['inicio', 'colecao', 'pastas', 'playlists', 'labs'], 'hiddenTabs': <String>[], 'animations': true, 'shortSeconds': 30, 'merge': ['album', 'artista'], //
+  'folderArt': true, 'fadeIn': 0, 'fadeOut': 0, 'timerFinish': true, 'showPhone': true, 'showFile': true, 'system': false, 'pauseAtZero': true, 'lastBackup': 0, //
 };
 
 Map<String, Object?> _labs([Map<String, Object?> changes = const {}]) => {
-      'eqEnabled': true, 'preset': 'Plano', 'gains': Float64List(10), 'bass': 0, 'fadeOut': false, 'fadeSeconds': 6, 'skipSilence': false, 'slowed': false, //
+      'eqEnabled': true, 'preset': 'Plano', 'gains': Float64List(10), 'bass': 0, 'skipSilence': false, 'slowed': false, //
       'slowSpeed': 85, 'reverb': 0, 'surround': false, 'funMode': 0, 'proEq': false, 'proGains': Float64List(32), 'proPreset': '', 'reverbSize': 60, //
       'reverbDamp': 40, 'reverbPreDelay': 20, 'reverbType': 0, 'surroundSpeed': 35, 'surroundDepth': 100, 'crossfeed': 0, 'night': 0, 'vintage': 0, //
       'width': 100, 'karaoke': false, 'echo': 0, 'echoTime': 320, 'echoFeedback': 35, 'chorus': 0, 'exciter': 0, 'deEsser': 0, 'toneBass': 0, //
@@ -157,6 +173,8 @@ void main() {
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late LumePlayer player;
   var answer = _answer(null);
+  var folders = <Map<String, Object?>>[];
+  var backedUp = true;
   var adjustments = <String>[];
   var refuse = false;
   var wantsPlayer = false;
@@ -285,7 +303,7 @@ void main() {
     LyricsLink.receive(_config);
     messenger.setMockMethodCallHandler(const MethodChannel('lume/lyrics'), (call) async {
       if (call.method != 'level') sent.add(call);
-      return switch (call.method) { 'load' => answer, 'level' => -14.0, 'hasTrack' => true, 'saved' => {'count': 3, 'status': 'achou, com tempo por palavra'}, 'pickFile' => false, _ => null };
+      return switch (call.method) { 'load' => answer, 'level' => -14.0, 'hasTrack' => true, 'pickFile' => false, _ => null };
     });
     LabsLink.receive({
       'sdk': 34,
@@ -297,6 +315,40 @@ void main() {
       ],
       'saved': {'simple': <Object?>[], 'pro': <Object?>[]},
       'labs': _labs(),
+    });
+    final kept = {..._settings};
+    PrefsLink.receive(kept);
+    folders = [
+      {'path': '/storage/emulated/0/Music/', 'name': 'Music', 'count': 187, 'hidden': false},
+      {'path': '/storage/emulated/0/WhatsApp Audio/', 'name': 'WhatsApp Audio', 'count': 42, 'hidden': false},
+    ];
+    backedUp = true;
+    var space = {'covers': 48 << 20, 'lyrics': 3 << 20};
+    messenger.setMockMethodCallHandler(const MethodChannel('lume/settings'), (call) async {
+      sent.add(call);
+      final a = (call.arguments as Map?)?.cast<String, Object?>() ?? {};
+      switch (call.method) {
+        case 'set':
+          kept.addAll(a);
+          return {...kept};
+        case 'folders':
+          return folders;
+        case 'hideFolder':
+          return folders = [for (final f in folders) {...f, if (f['path'] == a['path']) 'hidden': a['hide']}];
+        case 'space':
+          return space;
+        case 'clear':
+          return space = {...space, a['what']! as String: 0};
+        case 'version':
+          return '0.18.0';
+        case 'github':
+          return true;
+        case 'backup':
+          return {'ok': true, 'state': kept..['lastBackup'] = DateTime.now().millisecondsSinceEpoch};
+        case 'restore':
+          return backedUp ? {'ok': true, 'playlists': 2, 'favorites': 5, 'state': {...kept, 'fadeIn': 4}} : {'ok': false, 'playlists': 0, 'favorites': 0, 'state': kept};
+      }
+      return null;
     });
     final engine = _labs();
     messenger.setMockMethodCallHandler(const MethodChannel('lume/labs'), (call) async {
@@ -562,23 +614,41 @@ void main() {
     await settle(tester);
   });
 
+  /// Ajustes › [page].
+  Future<void> settings(WidgetTester tester, String page) async {
+    await tester.tap(find.bySemanticsLabel('Ajustes').hitTestable());
+    await settle(tester);
+    await tester.tap(find.text(page).hitTestable());
+    await settle(tester);
+  }
+
+  Future<void> reach(WidgetTester tester, Finder what) async {
+    await tester.scrollUntilVisible(what, 200, scrollable: find.byType(Scrollable).last);
+    await Scrollable.ensureVisible(tester.element(what), alignment: 0.5);
+    await settle(tester);
+  }
+
   testWidgets('tema claro e cor mudam na hora e são guardados', (tester) async {
     await open(tester);
-    await tester.tap(find.bySemanticsLabel('Ajustes'));
-    await settle(tester);
-    await tester.tap(find.bySemanticsLabel('Claro'));
-    await tester.tap(find.bySemanticsLabel('Cor de destaque 4'));
+    await settings(tester, 'Aparência');
+    await tester.tap(find.bySemanticsLabel('Branco'));
+    await tester.tap(find.bySemanticsLabel('Cor laranja'));
     await settle(tester);
     await shot(tester, '11-ajustes-claro');
     expect(sent.last.method, 'setLook');
     expect((sent.last.arguments as Map)['theme'], 'claro');
     expect((sent.last.arguments as Map)['accent'], 0xFFE8734A.toSigned(32));
-    await tester.drag(find.text('Letras').last, const Offset(0, -500));
+    await tester.binding.handlePopRoute();
     await settle(tester);
-    await tester.tap(find.bySemanticsLabel(RegExp('Diagnóstico')));
+    await tester.tap(find.text('Sobre e privacidade').hitTestable());
+    await settle(tester);
+    await reach(tester, find.text('Diagnóstico'));
+    await tester.tap(find.text('Diagnóstico'));
     await settle(tester);
     expect(find.textContaining('saída Fone por AAudio em 32 bits', findRichText: true), findsWidgets);
     await shot(tester, '12-diagnostico-claro');
+    await tester.binding.handlePopRoute();
+    await settle(tester);
     await tester.binding.handlePopRoute();
     await settle(tester);
     await tester.binding.handlePopRoute();
@@ -871,16 +941,232 @@ void main() {
     expect(sent.last.method, 'load');
   });
 
-  testWidgets('sem letra e a pergunta da busca online', (tester) async {
-    answer = _answer(null, couldImprove: true);
+  testWidgets('Ajustes: a entrada e as cinco telas, nos dois temas', (tester) async {
     await open(tester);
-    LyricsLink.receive({..._config, 'network': false, 'asked': false});
-    await openLyrics(tester);
-    await shot(tester, '66-letra-pergunta');
-    await tester.tap(find.text('Sempre permitir'));
+    await tester.tap(find.bySemanticsLabel('Ajustes'));
     await settle(tester);
-    expect(sent.lastWhere((c) => c.method == 'answer').arguments, {'allow': true});
-    // O Kotlin confirma a permissão: busca de novo, agora com rede.
+    await shot(tester, '300-ajustes');
+    for (final (i, page) in ['Aparência', 'Biblioteca e tags', 'Reprodução', 'Armazenamento', 'Sobre e privacidade'].indexed) {
+      await tester.tap(find.text(page).hitTestable());
+      await settle(tester);
+      await shot(tester, '30${i + 1}-a');
+      expect(tester.takeException(), isNull);
+      for (var n = 0; n < 2; n++) {
+        await tester.drag(find.byType(ListView).hitTestable().last, const Offset(0, -640));
+        await settle(tester);
+        await shot(tester, '30${i + 1}-${'bc'[n]}');
+      }
+      Navigator.of(tester.element(find.byType(SettingsPage).last)).pop();
+      await settle(tester);
+    }
+  });
+
+  testWidgets('Ajustes: nada estoura com letra grande e tela estreita', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await open(tester, size: const Size(720, 1280), ratio: 2);
+    final s = shell(tester);
+    for (final (i, page) in [
+      SettingsScreen(player: player, store: s.widget.store),
+      const LookSettings(),
+      LibrarySettings(store: s.widget.store),
+      PlaybackSettings(player: player),
+      StorageSettings(store: s.widget.store),
+      AboutSettings(player: player, store: s.widget.store),
+    ].indexed) {
+      s.openPage('estreita-$i', page);
+      await settle(tester);
+      await shot(tester, '31$i');
+      for (var n = 0; n < 8; n++) {
+        await tester.drag(find.byType(ListView).hitTestable().last, const Offset(0, -400));
+        await tester.pump();
+      }
+      expect(tester.takeException(), isNull, reason: '$page');
+    }
+  });
+
+  testWidgets('hotbar: a ordem muda, a aba some, e Faixas fica', (tester) async {
+    await open(tester);
+    final s = shell(tester);
+    List<String> bar() {
+      final found = [for (final t in LumeTab.values) if (find.bySemanticsLabel(t.label).evaluate().isNotEmpty) (tester.getCenter(find.bySemanticsLabel(t.label).last).dx, t.label)];
+      return [for (final (_, name) in found..sort((a, b) => a.$1.compareTo(b.$1))) name];
+    }
+
+    expect(bar(), ['Faixas', 'Coleção', 'Pastas', 'Playlists', 'Labs']);
+    await settings(tester, 'Aparência');
+    await reach(tester, find.bySemanticsLabel('Mostrar Pastas'));
+    expect(find.bySemanticsLabel('Mostrar Faixas'), findsNothing);
+    await tester.tap(find.bySemanticsLabel('Mostrar Pastas'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Descer Faixas'));
+    await settle(tester);
+    await shot(tester, '320-hotbar');
+    expect(sent.lastWhere((c) => c.method == 'set').arguments, {'tabs': ['colecao', 'inicio', 'pastas', 'playlists', 'labs']});
+    await tester.binding.handlePopRoute();
+    await tester.binding.handlePopRoute();
+    s.goTo(LumeTab.faixas);
+    await settle(tester);
+    expect(bar(), ['Coleção', 'Faixas', 'Playlists', 'Labs']);
+    expect(s.tab.value, LumeTab.faixas);
+    expect(find.byType(TracksScreen).hitTestable(), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Coleção').last);
+    await settle(tester);
+    expect(s.tab.value, LumeTab.colecao);
+    expect(find.byType(CollectionTab).hitTestable(), findsOneWidget);
+    // Esconder a aba aberta volta para Faixas.
+    PrefsLink.receive({..._settings, 'hiddenTabs': ['colecao', 'labs']});
+    await settle(tester);
+    expect(s.tab.value, LumeTab.faixas);
+    expect(find.byType(TracksScreen).hitTestable(), findsOneWidget);
+    // O Labs do player continua abrindo, agora como tela.
+    s.openLabs();
+    await settle(tester);
+    expect(find.byType(LabsScreen).hitTestable(), findsOneWidget);
+    expect(find.bySemanticsLabel('Voltar').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('com Pastas escondida, arrastar uma música ainda deixa mover', (tester) async {
+    await open(tester);
+    PrefsLink.receive({..._settings, 'hiddenTabs': ['pastas']});
+    await settle(tester);
+    final g = await tester.startGesture(tester.getCenter(find.text('Vidro').hitTestable().first));
+    await tester.pump(const Duration(milliseconds: 600));
+    await g.moveBy(const Offset(0, 40));
+    await g.moveTo(tester.getCenter(find.bySemanticsLabel('Playlists').last));
+    await settle(tester);
+    expect(find.text('Mover de pasta'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await shot(tester, '321-arrastar');
+    await g.moveTo(const Offset(200, 300));
+    await g.up();
+    await settle(tester);
+  });
+
+  testWidgets('diminuir animações: o player corta direto para a tela', (tester) async {
+    await open(tester);
+    PrefsLink.receive({..._settings, 'animations': false});
+    addTearDown(() => PrefsLink.receive(_settings));
+    player.apply(playing);
+    await tester.pump();
+    shell(tester).openPlayer();
+    await tester.pump();
+    expect(shell(tester).playerSlide.covering, isTrue);
+    expect(find.text('Marés').hitTestable(), findsWidgets);
+    shell(tester).playerSlide.close();
+    await tester.pump();
+    expect(shell(tester).playerSlide.shown, isFalse);
+    shell(tester).goTo(LumeTab.playlists);
+    await tester.pump();
+    expect(find.byType(PlaylistsTab).hitTestable(), findsOneWidget);
+    await settle(tester);
+  });
+
+  testWidgets('fade e decodificador: um valor só para o Labs e os Ajustes', (tester) async {
+    await open(tester);
+    await settings(tester, 'Reprodução');
+    final slider = find.byType(Slider).first;
+    await tester.tapAt(tester.getCenter(slider));
+    await settle(tester);
+    expect(sent.lastWhere((c) => c.method == 'set').arguments, {'fadeIn': 6});
+    expect(find.text('6 s'), findsOneWidget);
+    await reach(tester, find.text('Sistema'));
+    await tester.tap(find.text('Sistema'));
+    await settle(tester);
+    expect(PrefsLink.now.system, isTrue);
+    final prefs = PrefsLink.now;
+    await tester.pumpWidget(const SizedBox());
+    expect((prefs.fadeIn, prefs.fadeOut, prefs.system), (6, 0, true));
+  });
+
+  testWidgets('timer dos Ajustes é o do player, e a linha do player obedece às chaves', (tester) async {
+    await open(tester);
+    player.apply(playing);
+    await settings(tester, 'Reprodução');
+    await reach(tester, find.text('30 min'));
+    await tester.tap(find.text('30 min'));
+    await settle(tester);
+    expect(sent.lastWhere((c) => c.method == 'sleep').arguments, {'minutes': 30});
+    player.apply({...playing, 'sleepAt': DateTime.now().add(const Duration(minutes: 30)).millisecondsSinceEpoch});
+    await settle(tester);
+    expect(find.textContaining('A música para daqui a'), findsOneWidget);
+    player.apply({...playing, 'sleepAt': DateTime.now().subtract(const Duration(seconds: 5)).millisecondsSinceEpoch});
+    await settle(tester);
+    expect(find.text('A música para no fim desta faixa.'), findsOneWidget);
+    await reach(tester, find.text('Nome do fone'));
+    await tester.tap(find.text('Nome do fone'));
+    await settle(tester);
+    shell(tester).openPlayer();
+    await settle(tester);
+    expect(find.bySemanticsLabel(RegExp('^Caminho do som: FLAC')), findsOneWidget);
+    await shot(tester, '322-so-arquivo');
+    PrefsLink.receive({..._settings, 'showPhone': false, 'showFile': false});
+    await settle(tester);
+    expect(find.bySemanticsLabel(RegExp('^Caminho do som')), findsNothing);
+    expect(tester.takeException(), isNull);
+    await shot(tester, '323-sem-linha');
+  });
+
+  testWidgets('pastas: ocultar, mostrar, verificar e juntar álbuns', (tester) async {
+    await open(tester);
+    await settings(tester, 'Biblioteca e tags');
+    await tester.tap(find.text('Verificar'));
+    await settle(tester);
+    expect(find.textContaining('Tudo em dia'), findsOneWidget);
+    expect(sent.where((c) => c.method == 'look'), hasLength(1));
+    await tester.tap(find.text('Pastas ocultadas'));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Ocultar WhatsApp Audio'));
+    await settle(tester);
+    expect(find.text('1 pasta fora da lista'), findsOneWidget);
+    await shot(tester, '324-pastas');
+    await tester.tap(find.bySemanticsLabel('Mostrar WhatsApp Audio'));
+    await settle(tester);
+    expect(find.text('Nenhuma'), findsOneWidget);
+    await reach(tester, find.text('Compositores'));
+    await tester.tap(find.text('Compositores'));
+    await settle(tester);
+    expect(PrefsLink.now.merge, {AlbumRule.album, AlbumRule.artista, AlbumRule.compositor});
+    expect(find.text('Faixas com nome do álbum, artista e compositores iguais ficam juntas em um álbum só.'), findsOneWidget);
+    await tester.tap(find.text('Não mesclar'));
+    await settle(tester);
+    expect(PrefsLink.now.merge, isEmpty);
+    expect(find.textContaining('Cada pasta vira um álbum'), findsOneWidget);
+  });
+
+  testWidgets('armazenamento: backup, restaurar e limpar', (tester) async {
+    await open(tester);
+    await settings(tester, 'Armazenamento');
+    expect(find.text('Nenhum ainda'), findsOneWidget);
+    await tester.tap(find.text('Fazer backup'));
+    await settle(tester);
+    expect(find.text('Agora mesmo'), findsOneWidget);
+    await tester.tap(find.text('Restaurar'));
+    await settle(tester);
+    await tester.tap(find.text('Escolher arquivo'));
+    await settle(tester);
+    expect(PrefsLink.now.fadeIn, 4);
+    await reach(tester, find.bySemanticsLabel('Limpar cache de capas'));
+    await tester.tap(find.bySemanticsLabel('Limpar cache de capas'));
+    await settle(tester);
+    expect(sent.lastWhere((c) => c.method == 'clear').arguments, {'what': 'covers'});
+    expect(find.text('0 KB'), findsOneWidget);
+    backedUp = false;
+    await reach(tester, find.text('Restaurar'));
+    await tester.tap(find.text('Restaurar'));
+    await settle(tester);
+    await tester.tap(find.text('Escolher arquivo'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('não é um backup'), findsWidgets);
+    await settle(tester);
+  });
+
+  testWidgets('sem letra: a internet voltou, busca de novo', (tester) async {
+    answer = _answer(null);
+    await open(tester);
+    LyricsLink.receive({..._config, 'internet': false});
+    await openLyrics(tester);
+    await shot(tester, '66-letra-sem-rede');
     sent.clear();
     answer = _answer(_lyrics());
     LyricsLink.receive(_config);
@@ -915,17 +1201,20 @@ void main() {
   testWidgets('Ajustes de letra', (tester) async {
     answer = _answer(_lyrics());
     await open(tester);
-    await tester.tap(find.bySemanticsLabel('Ajustes'));
+    await settings(tester, 'Biblioteca e tags');
+    await reach(tester, find.text('Palavra por palavra'));
+    await tester.tap(find.text('Palavra por palavra'));
     await settle(tester);
-    await tester.tap(find.text('Palavra por palavra quando disponível'));
+    expect(sent.last.arguments, {'word': false, 'online': true, 'size': 24});
+    await tester.tap(find.text('Própria faixa'));
     await settle(tester);
+    expect((sent.last.arguments as Map)['online'], isFalse);
+    expect(find.textContaining('O Lume não acessa a internet'), findsOneWidget);
+    await reach(tester, find.text('e este vem logo depois'));
     await shot(tester, '68-ajustes-letras');
-    await tester.tap(find.text('Palavra por palavra quando disponível'));
+    LyricsLink.receive({..._config, 'size': 34});
     await settle(tester);
-    await tester.tap(find.bySemanticsLabel('Grande'));
-    await settle(tester);
-    expect((sent.lastWhere((c) => c.method == 'set').arguments as Map)['word'], isFalse);
-    expect((sent.last.arguments as Map)['size'], 'g');
+    expect(tester.widget<Text>(find.text('Este verso está tocando')).style!.fontSize, 34);
     tester.platformDispatcher.textScaleFactorTestValue = 1.6;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await settle(tester);
@@ -1035,7 +1324,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('sem letra, com letra sem tempo ou com a sincronia desligada, o verso some e o nome não pula', (tester) async {
+  testWidgets('sem letra, ou com letra sem tempo, o verso some e o nome não pula', (tester) async {
     answer = _answer(null);
     await open(tester);
     shell(tester).openPlayer();
@@ -1057,11 +1346,6 @@ void main() {
     LyricsLink.receive({'arrived': 1});
     await settle(tester);
     same(verse: true);
-    LyricsLink.receive({..._config, 'synced': false});
-    await settle(tester);
-    same(verse: false);
-    LyricsLink.receive(_config);
-    await settle(tester);
     // Com a letra aberta o verso pequeno sai, e nada muda de altura.
     await tester.tap(find.bySemanticsLabel('Letras'));
     await settle(tester);
@@ -1099,20 +1383,6 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Fechar o volume'));
     await settle(tester);
     expect(find.bySemanticsLabel('Favoritar').hitTestable(), findsOneWidget);
-  });
-
-  testWidgets('a prévia não pergunta da busca online; o painel Letras, sim', (tester) async {
-    answer = _answer(null, couldImprove: true);
-    await open(tester);
-    LyricsLink.receive({..._config, 'network': false, 'asked': false});
-    shell(tester).openPlayer();
-    await settle(tester);
-    expect(find.text('Letras animadas online?'), findsNothing);
-    await tester.tap(find.bySemanticsLabel('Letras'));
-    await settle(tester);
-    expect(find.text('Letras animadas online?'), findsOneWidget);
-    await tester.tap(find.text('Não, só as locais'));
-    await settle(tester);
   });
 
   testWidgets('descanso: entra depois de 8 s sem toque e o primeiro toque só acorda', (tester) async {
@@ -1255,10 +1525,8 @@ void main() {
     expect(rest.blocking, isFalse);
     shell(tester).playerSlide.close();
     await settle(tester);
-    await tester.tap(find.bySemanticsLabel('Ajustes'));
-    await settle(tester);
-    await tester.scrollUntilVisible(find.text('Descanso automático'), 120, scrollable: find.byType(Scrollable).last);
-    await settle(tester);
+    await settings(tester, 'Aparência');
+    await reach(tester, find.text('Descanso automático'));
     await shot(tester, '135-ajustes-descanso');
     await tester.tap(find.text('Descanso automático'));
     await settle(tester);
@@ -1599,9 +1867,11 @@ void main() {
     await shot(tester, '253-equalizador');
     root.pop();
     await settle(tester);
-    s.openPage('letras', const LyricsSettings());
+    s.openPage('biblioteca', LibrarySettings(store: s.widget.store));
     await settle(tester);
-    await shot(tester, '254-ajustes-letra');
+    await shot(tester, '254-ajustes-biblioteca');
+    await reach(tester, find.text('e este vem logo depois'));
+    expect(tester.takeException(), isNull);
     expect(tester.takeException(), isNull);
     messenger.setMockMethodCallHandler(const MethodChannel('lume/flutuante'), (call) async => call.method == 'open' ? <String, Object?>{'file': 'a.flac', 'folder': null, 'bytes': 3145728, 'known': false, 'waiting': 'Noite adentro'} : null);
     await tester.pumpWidget(const SizedBox());
@@ -2694,7 +2964,7 @@ void main() {
     sent.clear();
     s.openFolder('/storage/emulated/0/Music');
     await settle(tester);
-    hand = await lift(tester, tester.getCenter(find.text('Vidro').last));
+    hand = await lift(tester, tester.getCenter(find.text('Azul demais').last));
     await settle(tester);
     expect(find.text('Outra pasta…'), findsOneWidget);
     expect(find.text('Nova playlist'), findsWidgets);

@@ -53,16 +53,19 @@ class SongDrag extends ChangeNotifier {
 
   MediaQueryData get _screen => MediaQuery.of(_shell.context);
 
+  /// Onde a aba está; nulo se ela não aparece, por outra tela estar por cima ou por estar escondida nos Ajustes.
   Rect? _tab(LumeTab tab) {
-    if (!_shell.showsTabs) return null;
+    final tabs = _shell.tabs.value;
+    final index = tabs.indexOf(tab);
+    if (!_shell.showsTabs || index < 0) return null;
     if (_wide) {
       final rail = Rail.area(_screen);
-      final each = (rail.height - 12) / LumeTab.values.length;
-      return Rect.fromLTWH(0, rail.top + 6 + each * tab.index, rail.right, each);
+      final each = (rail.height - 12) / tabs.length;
+      return Rect.fromLTWH(0, rail.top + 6 + each * index, rail.right, each);
     }
     final Size(:width, :height) = _screen.size;
-    final each = (width - 12) / LumeTab.values.length;
-    return Rect.fromLTRB(6 + each * tab.index, height - _screen.viewPadding.bottom - Dock.tabs, 6 + each * (tab.index + 1), height);
+    final each = (width - 12) / tabs.length;
+    return Rect.fromLTRB(6 + each * index, height - _screen.viewPadding.bottom - Dock.tabs, 6 + each * (index + 1), height);
   }
 
   Rect get _trayArea {
@@ -97,9 +100,12 @@ class SongDrag extends ChangeNotifier {
   void move(Offset to) {
     at.value = to;
     final before = (_tray, _over);
-    if (!_shell.showsTabs || _tab(LumeTab.playlists)!.contains(to)) {
-      _open(!_shell.showsTabs && _inFolder ? _Tray.folders : _Tray.playlists);
-    } else if (_tab(LumeTab.pastas)!.contains(to)) {
+    final (lists, folders) = (_tab(LumeTab.playlists), _tab(LumeTab.pastas));
+    if (lists == null && folders == null) {
+      _open(_inFolder ? _Tray.folders : _Tray.playlists);
+    } else if (lists?.contains(to) ?? false) {
+      _open(_Tray.playlists);
+    } else if (folders?.contains(to) ?? false) {
       _open(_Tray.folders);
     } else if (_tray != _Tray.none) {
       // Vale até a barra, para o dedo poder subir sem a bandeja fechar no caminho.
@@ -121,7 +127,7 @@ class SongDrag extends ChangeNotifier {
   }
 
   /// Da bandeja até a barra.
-  Rect _way(Rect area) => _wide ? Rect.fromLTRB(0, area.top, area.right, area.bottom) : Rect.fromLTRB(area.left, area.top, area.right, _tab(LumeTab.pastas)!.top + 1);
+  Rect _way(Rect area) => _wide ? Rect.fromLTRB(0, area.top, area.right, area.bottom) : Rect.fromLTRB(area.left, area.top, area.right, (_tab(LumeTab.pastas) ?? _tab(LumeTab.playlists))!.top + 1);
 
   void _open(_Tray tray) {
     if (_tray == tray) return;
@@ -132,9 +138,9 @@ class SongDrag extends ChangeNotifier {
     _spots = switch (tray) {
       _Tray.none => const [],
       // As cinco mais novas, como no Lume; as outras estão em "Adicionar à playlist", no menu.
-      _Tray.playlists => [...lists(_most), if (!_shell.showsTabs) sheet],
-      // Dentro de uma pasta, as outras pastas primeiro; as playlists continuam ali embaixo.
-      _Tray.folders when !_shell.showsTabs => [for (final f in _folders((_room - 4).clamp(1, 4))) (playlist: null, folder: true, to: f), sheet, ...lists(2)],
+      _Tray.playlists => [...lists(_most), if (_tab(LumeTab.pastas) == null) sheet],
+      // Sem a aba delas à mão, as playlists continuam ali embaixo das pastas.
+      _Tray.folders when _tab(LumeTab.playlists) == null => [for (final f in _folders((_room - 4).clamp(1, 4))) (playlist: null, folder: true, to: f), sheet, ...lists(2)],
       _Tray.folders => [for (final f in _folders((_room - 1).clamp(1, 5))) (playlist: null, folder: true, to: f), sheet],
     };
   }
@@ -163,7 +169,7 @@ class SongDrag extends ChangeNotifier {
     if (!_wide) return 5;
     final Size(:height) = _screen.size;
     final room = height - _screen.viewPadding.vertical - 32 - _label;
-    return (room ~/ (_chip + _gap) - (_shell.showsTabs ? 1 : 2)).clamp(1, 5);
+    return (room ~/ (_chip + _gap) - (_tab(LumeTab.playlists) == null || _tab(LumeTab.pastas) == null ? 2 : 1)).clamp(1, 5);
   }
 
   void cancel() {
@@ -175,7 +181,7 @@ class SongDrag extends ChangeNotifier {
   }
 
   void drop() {
-    final (song, over, onFolders) = (this.song, _over, _shell.showsTabs && _tab(LumeTab.pastas)!.contains(at.value));
+    final (song, over, onFolders) = (this.song, _over, _tab(LumeTab.pastas)?.contains(at.value) ?? false);
     cancel();
     if (song == null || (over == null && !onFolders)) return;
     if (over?.to case final to?) {

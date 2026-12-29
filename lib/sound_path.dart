@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'icons.dart';
 import 'library.dart';
 import 'player.dart';
+import 'prefs.dart';
 import 'shell.dart';
 import 'song.dart';
 import 'sheet.dart';
@@ -79,6 +80,7 @@ class _SoundPathState extends State<_SoundPath> {
       _ when channels == null => (title: 'Conferindo o arquivo', text: 'Só um instante.', good: false),
       _ when file.lossless == null => (title: 'Nenhum ajuste mexe no som', text: 'Só não dá para saber se este arquivo já veio com compressão.', good: false),
       _ when channels > 2 => (title: 'Som juntado em dois canais', text: 'O arquivo tem $channels canais e o Lume toca em estéreo.', good: false),
+      _ when PrefsLink.now.system => (title: 'Nenhum ajuste mexe no som', text: 'Quem abre o arquivo é o decodificador do Android, por sua escolha. O Lume não tem como conferir se ele muda alguma coisa.', good: false),
       _ when !file.exact => (title: 'Quase igual ao arquivo', text: 'O Lume trabalha com até 24 bits de precisão, e este arquivo tem ${file.bits}.', good: false),
       _ when out.bitPerfect => (title: 'Nada se perdeu até a saída', text: 'A música sai do app igual ao arquivo original e segue sem conversão.', good: true),
       _ => (title: 'Nada se perdeu até aqui', text: 'A música sai do app igual ao arquivo original.', good: true),
@@ -96,6 +98,7 @@ class _SoundPathState extends State<_SoundPath> {
 
   String _decoderText(SoundFile f) => switch (null) {
         _ when f.codec == null => 'Ainda não abriu esta faixa.',
+        _ when PrefsLink.now.system => 'O decodificador do Android abre o arquivo e entrega ao Lume. Você escolheu isso nos Ajustes.',
         _ when (_channels ?? 0) > 2 => 'Abre o arquivo e junta os $_channels canais em estéreo.',
         _ when f.codec == 'HE-AAC' => 'Abre a parte principal do HE-AAC. Os agudos extras desse formato ficam de fora.',
         _ when f.lossless == false => 'Descomprime o ${f.label} para tocar.',
@@ -164,7 +167,7 @@ class _SoundPathState extends State<_SoundPath> {
               ),
               const SizedBox(height: 24),
               _Step(Glyphs.file, 'Arquivo', file.line, _fileText(file)),
-              _Step(Glyphs.chip, 'Decodificador', 'Motor Lume', _decoderText(file)),
+              _Step(Glyphs.chip, 'Decodificador', PrefsLink.now.system ? 'Sistema' : 'Motor Lume', _decoderText(file)),
               _Step(
                 Glyphs.sliders,
                 'Ajustes de som',

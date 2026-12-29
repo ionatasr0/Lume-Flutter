@@ -101,7 +101,7 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with SingleTickerProvider
 
   void _read() {
     final lyrics = widget.feed.answerFor(widget.song.id)?.lyrics;
-    final next = lyrics != null && LyricsLink.config.value.synced && lyrics.rows.any(_sung) ? lyrics : null;
+    final next = lyrics != null && lyrics.rows.any(_sung) ? lyrics : null;
     if (next != _lyrics) _at = -1;
     _lyrics = next;
     _watch();

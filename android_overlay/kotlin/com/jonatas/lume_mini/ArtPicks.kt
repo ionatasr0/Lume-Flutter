@@ -81,6 +81,9 @@ object ArtPicks {
         _changes.value++
     }
 
+    /** Os álbuns com imagem escolhida. */
+    fun albums(context: Context): Set<Long> = prefs(context).all.keys.mapNotNull { it.removePrefix("album:").takeIf { id -> id != it }?.toLongOrNull() }.toSet()
+
     fun hasAlbum(context: Context, id: Long): Boolean = album(context, id) != null
 
     /** A capa dentro do arquivo mudou: vale mais que a imagem do álbum. */

@@ -3,6 +3,11 @@ import 'package:flutter/widgets.dart';
 
 /// As molas do Lume (Motion.kt): amortecimento e rigidez iguais aos do Compose.
 abstract final class Motion {
+  /// Ajustes › Diminuir animações: deslizes e entradas viram um corte simples.
+  static bool still = false;
+
+  static Duration time(int milliseconds) => Duration(milliseconds: still ? 0 : milliseconds);
+
   static final soft = spring(0.92, 230);
   static final snappy = spring(0.92, 520);
 
@@ -48,7 +53,7 @@ class _PressScaleState extends State<PressScale> with SingleTickerProviderStateM
     widget.pressed.addListener(_changed);
   }
 
-  void _changed() => _press.animateWith(Motion.run(_spring, _press.value, widget.pressed.value ? 1 : 0, _press.velocity));
+  void _changed() => Motion.still ? _press.value = 0 : _press.animateWith(Motion.run(_spring, _press.value, widget.pressed.value ? 1 : 0, _press.velocity));
 
   @override
   void dispose() {
@@ -99,7 +104,7 @@ class Enter extends StatelessWidget {
   static const seconds = 1.3;
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) => Motion.still ? child : AnimatedBuilder(
         animation: clock,
         child: child,
         builder: (context, child) {

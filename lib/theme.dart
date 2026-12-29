@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 /// Temas do Lume. A chave é a mesma que o app original guarda.
 enum LumeTheme {
   preto('amoled', 'Preto'),
-  claro('claro', 'Claro');
+  claro('claro', 'Branco');
 
   const LumeTheme(this.key, this.label);
   final String key;
@@ -85,7 +85,7 @@ class Palette {
   final Color accent, accentInk, accentOnBg;
 
   // Bricolage nos títulos, Sora nos nomes, botões e números, Inter no texto pequeno.
-  late final pageTitle = _font('Bricolage', 800, 36, text, spacing: -0.03, height: 40 / 36);
+  late final pageTitle = _font('Bricolage', 800, 30, text, spacing: -0.03, height: 36 / 30);
   late final hero = _font('Bricolage', 800, 38, text, spacing: -0.03, height: 42 / 38);
   late final title = _font('Bricolage', 800, 23, text, spacing: -0.02);
   late final cardTitle = _font('Sora', 700, 16, text, spacing: -0.01);

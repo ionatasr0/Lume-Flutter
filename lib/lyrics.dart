@@ -176,86 +176,35 @@ enum LyricsChoice {
 }
 
 /// A resposta do lado Kotlin para uma música, com ou sem letra.
-typedef LyricsAnswer = ({Lyrics? lyrics, LyricsChoice choice, bool hasFile, int shift, bool couldImprove});
+typedef LyricsAnswer = ({Lyrics? lyrics, LyricsChoice choice, bool hasFile, int shift});
 
-enum LyricsSize {
-  pequeno('p', 'Pequeno', 20),
-  medio('m', 'Médio', 24),
-  grande('g', 'Grande', 28);
-
-  const LyricsSize(this.key, this.label, this.points);
-  final String key;
-  final String label;
-  final double points;
-}
-
+/// Os ajustes das letras.
 class LyricsConfig {
-  const LyricsConfig({
-    this.synced = true,
-    this.word = true,
-    this.glow = true,
-    this.size = LyricsSize.medio,
-    this.files = true,
-    this.embedded = true,
-    this.online = true,
-    this.save = true,
-    this.network = false,
-    this.asked = false,
-    this.internet = true,
-  });
+  const LyricsConfig({this.word = true, this.glow = true, this.size = 24, this.online = true, this.internet = true});
 
-  factory LyricsConfig.fromMap(Map<Object?, Object?> m) => LyricsConfig(
-        synced: m['synced']! as bool,
-        word: m['word']! as bool,
-        glow: m['glow']! as bool,
-        size: LyricsSize.values.firstWhere((s) => s.key == m['size'], orElse: () => LyricsSize.medio),
-        files: m['files']! as bool,
-        embedded: m['embedded']! as bool,
-        online: m['online']! as bool,
-        save: m['save']! as bool,
-        network: m['network']! as bool,
-        asked: m['asked']! as bool,
-        internet: m['internet']! as bool,
-      );
+  factory LyricsConfig.fromMap(Map<Object?, Object?> m) =>
+      LyricsConfig(word: m['word']! as bool, glow: m['glow']! as bool, size: m['size']! as int, online: m['online']! as bool, internet: m['internet']! as bool);
 
-  final bool synced;
+  static const smallest = 16;
+  static const biggest = 34;
+
   final bool word;
   final bool glow;
-  final LyricsSize size;
 
-  /// De onde a letra pode vir.
-  final bool files;
-  final bool embedded;
+  /// Tamanho do texto, em pontos.
+  final int size;
+
+  /// Fonte preferida: online ou só a da própria faixa. Sem ela, o app não usa a rede para nada.
   final bool online;
-  final bool save;
 
-  /// A pessoa deixou usar a rede; já respondeu à pergunta; o aparelho tem internet agora.
-  final bool network;
-  final bool asked;
+  /// O aparelho tem internet agora.
   final bool internet;
 
-  LyricsConfig change({bool? synced, bool? word, LyricsSize? size, bool? files, bool? embedded, bool? online, bool? save, bool? network}) => LyricsConfig(
-        synced: synced ?? this.synced,
-        word: word ?? this.word,
-        glow: glow,
-        size: size ?? this.size,
-        files: files ?? this.files,
-        embedded: embedded ?? this.embedded,
-        online: online ?? this.online,
-        save: save ?? this.save,
-        network: network ?? this.network,
-        asked: asked,
-        internet: internet,
-      );
+  LyricsConfig change({bool? word, int? size, bool? online}) =>
+      LyricsConfig(word: word ?? this.word, glow: glow, size: size ?? this.size, online: online ?? this.online, internet: internet);
 
   /// Mudou isto, vale buscar a letra de novo.
-  Object get sources => (files, embedded, online, network, internet);
-
-  String get summary => !synced
-      ? 'Texto fixo'
-      : word
-          ? 'Palavra por palavra quando disponível'
-          : 'Linha por linha';
+  Object get sources => (online, internet);
 }
 
 /// Fala com o LyricsRepository do Lume, no lado Kotlin.
@@ -289,39 +238,22 @@ abstract final class LyricsLink {
         choice: LyricsChoice.values.firstWhere((c) => c.key == m['choice'], orElse: () => LyricsChoice.auto),
         hasFile: m['hasFile']! as bool,
         shift: m['shift']! as int,
-        couldImprove: m['couldImprove']! as bool,
       );
     } catch (e) {
       Diary.note('ERRO ao buscar a letra: $e');
-      return (lyrics: null, choice: LyricsChoice.auto, hasFile: false, shift: 0, couldImprove: false);
+      return (lyrics: null, choice: LyricsChoice.auto, hasFile: false, shift: 0);
     }
   }
 
   /// Muda na hora aqui; o Kotlin guarda e confirma.
   static void save(LyricsConfig c) {
     config.value = c;
-    _tell('set', {
-      'synced': c.synced,
-      'word': c.word,
-      'glow': c.glow,
-      'size': c.size.key,
-      'files': c.files,
-      'embedded': c.embedded,
-      'online': c.online,
-      'save': c.save,
-    });
+    _tell('set', {'word': c.word, 'size': c.size, 'online': c.online});
   }
 
-  static void allowNetwork(bool allow) {
-    config.value = config.value.change(network: allow);
-    _tell('network', {'allow': allow});
-  }
-
-  static Future<void> answer({required bool allow}) => _tell('answer', {'allow': allow});
   static Future<void> choose(int id, LyricsChoice choice) => _tell('choose', {'id': id, 'choice': choice.key});
   static Future<void> shift(int id, int ms) => _tell('shift', {'id': id, 'ms': ms});
   static Future<void> clearFile(int id) => _tell('clearFile', {'id': id});
-  static Future<void> clearSaved() => _tell('clearSaved');
   static final _awake = <Object>{};
 
   /// A tela não apaga enquanto alguém ([who]) pedir: um sair não desliga o pedido do outro.
@@ -336,11 +268,6 @@ abstract final class LyricsLink {
   /// Nulo se a pessoa desistiu; falso se o arquivo não é uma letra.
   static Future<bool?> pickFile(int id) => _calls.invokeMethod<bool>('pickFile', {'id': id}).catchError((Object _) => null);
   static Future<bool?> pickFolder() => _calls.invokeMethod<bool>('pickFolder').catchError((Object _) => null);
-
-  static Future<({int count, String? status})> saved() async {
-    final m = await _calls.invokeMapMethod<String, Object?>('saved').catchError((Object _) => null);
-    return (count: m?['count'] as int? ?? 0, status: m?['status'] as String?);
-  }
 
   static Future<double> level() async => await _calls.invokeMethod<double>('level').catchError((Object _) => -99.0) ?? -99;
 }

@@ -57,6 +57,7 @@ class MainActivity : FlutterActivity() {
     private var labs: LabsBridge? = null
     private var playlists: PlaylistsBridge? = null
     private var edits: EditBridge? = null
+    private var settings: SettingsBridge? = null
     private var pending: MethodChannel.Result? = null
     private var mover: FileMover? = null
     private var channel: MethodChannel? = null
@@ -106,6 +107,7 @@ class MainActivity : FlutterActivity() {
         labs = LabsBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         playlists = PlaylistsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         edits = EditBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        settings = SettingsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         val files = FileMover(this, worker).also { mover = it }
         val library = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lume/library").also { channel = it }
         scope.launch { LibraryRepository.state.collect { tellChange() } }
@@ -286,7 +288,7 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("O FlutterActivity ainda usa este caminho")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (edits?.onAnswer(requestCode, resultCode, data) != true && mover?.onAnswer(requestCode, resultCode) != true && lyrics?.onPicked(requestCode, data) != true && playlists?.onPicked(requestCode, data) != true) @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (edits?.onAnswer(requestCode, resultCode, data) != true && mover?.onAnswer(requestCode, resultCode) != true && lyrics?.onPicked(requestCode, data) != true && playlists?.onPicked(requestCode, data) != true && settings?.onPicked(requestCode, data) != true) @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onStop() {
@@ -300,6 +302,7 @@ class MainActivity : FlutterActivity() {
         labs?.close()
         playlists?.close()
         edits?.close()
+        settings?.close()
         scope.cancel()
         if (!isChangingConfigurations) Playback.release()
         super.onDestroy()

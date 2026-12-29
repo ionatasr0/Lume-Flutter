@@ -15,6 +15,7 @@ import 'menu.dart';
 import 'motion.dart';
 import 'player.dart';
 import 'playlist_dialogs.dart';
+import 'prefs.dart';
 import 'rest.dart';
 import 'shell.dart';
 import 'slide.dart';
@@ -47,7 +48,7 @@ class PlayerScreen extends StatefulWidget {
   /// Quanto ocupa tudo que fica embaixo da capa, com o tamanho de letra que a pessoa escolheu.
   static double _lower(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
-    return LyricsGlimpse.room(scaler) + 16 + scaler.scale(27) * 1.2 + 3 + scaler.scale(15) * 1.4 + 45 + 44 + 32 + scaler.scale(12) * 1.3 + 16 + 60 + foot(context);
+    return LyricsGlimpse.room(scaler) + 16 + scaler.scale(27) * 1.2 + 3 + scaler.scale(15) * 1.4 + SoundLine.height + 44 + 32 + scaler.scale(12) * 1.3 + 16 + 60 + foot(context);
   }
 
   /// Quadrada, da largura da tela; em tela baixa, só o que sobra em cima dos controles.
@@ -206,7 +207,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget build(BuildContext context) => Material(
         color: Colors.black,
         child: ListenableBuilder(
-          listenable: widget.player,
+          listenable: Listenable.merge([widget.player, PrefsLink.prefs]),
           builder: (context, _) {
             final entry = widget.player.current;
             return entry == null ? const SizedBox.expand() : _screen(context, entry.song);
@@ -345,8 +346,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
           LyricsGlimpse(player: widget.player, song: song, feed: _feed, rest: _rest, hidden: _lyrics, onOpen: () => _showLyrics(true)),
         SizedBox(height: low ? 6 : 16),
         AnimatedSwitcher(
-          duration: const Duration(milliseconds: 320),
-          reverseDuration: const Duration(milliseconds: 180),
+          duration: Motion.time(320),
+          reverseDuration: Motion.time(180),
           layoutBuilder: (now, before) => Stack(alignment: Alignment.centerLeft, children: [...before, ?now]),
           transitionBuilder: (child, animation) => FadeTransition(
             opacity: animation,
@@ -597,7 +598,7 @@ class _TimerMenuState extends State<_TimerMenu> {
   Widget build(BuildContext context) => ValueListenableBuilder(
         valueListenable: widget.player.sleepAt,
         builder: (context, at, _) {
-          final left = at?.difference(DateTime.now()).inMinutes;
+          final left = widget.player.sleepLeft;
           final labels = [for (final m in _minutes) '$m', if (at != null) 'Desligar'];
           return Column(
             mainAxisSize: MainAxisSize.min,
@@ -607,7 +608,7 @@ class _TimerMenuState extends State<_TimerMenu> {
                 'Timer para dormir',
                 Glyphs.timer,
                 () => setState(() => _open = !_open),
-                trailing: left == null ? 'Desligado' : '${left + 1} min',
+                trailing: switch (left) { null => 'Desligado', 0 => 'Fim da faixa', _ => '$left min' },
                 open: _open,
               ),
               if (_open) ...[
@@ -633,12 +634,17 @@ class SoundLine extends StatelessWidget {
 
   static const _bar = 15.0;
 
+  /// Sem o fone nem o arquivo (Ajustes › Reprodução › No player), sobra só um respiro.
+  static double get height => PrefsLink.now.showPhone || PrefsLink.now.showFile ? 45 : 14;
+
   @override
   Widget build(BuildContext context) {
+    final Prefs(:showPhone, :showFile) = PrefsLink.now;
+    if (!showPhone && !showFile) return SizedBox(height: height);
     final c = context.c;
     final style = c.small.copyWith(height: 17 / 13, color: _soft);
     return SizedBox(
-      height: 45,
+      height: height,
       width: double.infinity,
       child: ListenableBuilder(
         listenable: Listenable.merge([player.output, player.heard]),
@@ -655,20 +661,19 @@ class SoundLine extends StatelessWidget {
                     ..layout())
                   .width;
               final full = fileLine(song, file);
-              final room = box.maxWidth - _bar - (bitPerfect ? width('Bit perfect') + _bar : 0);
-              final text = width(name) + width(full) < room ? full : shortFileLine(song, file);
+              final room = box.maxWidth - (showPhone ? _bar : 0) - (bitPerfect ? width('Bit perfect') + _bar : 0);
+              final text = (showPhone ? width(name) : 0) + width(full) < room ? full : shortFileLine(song, file);
               painter.dispose();
               final bar = Container(margin: const EdgeInsets.symmetric(horizontal: 7), width: 1, height: 12, color: _on(0.35));
               return Tap(
                 onTap: () => showSoundPath(Shell.of(context), player, song),
-                label: 'Caminho do som: $name, $full',
+                label: 'Caminho do som: ${[if (showPhone) name, if (showFile) full].join(', ')}',
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
-                    bar,
-                    if (bitPerfect) ...[Text('Bit perfect', style: style.copyWith(color: c.accent)), bar],
-                    Text(text, maxLines: 1, style: style),
+                    if (showPhone) Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
+                    if (bitPerfect) ...[if (showPhone) bar, Text('Bit perfect', style: style.copyWith(color: c.accent))],
+                    if (showFile) ...[if (showPhone || bitPerfect) bar, Text(text, maxLines: 1, style: style)],
                   ],
                 ),
               );

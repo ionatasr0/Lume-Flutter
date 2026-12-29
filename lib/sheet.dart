@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'motion.dart';
 import 'shell.dart';
 import 'theme.dart';
 
@@ -15,6 +16,7 @@ Future<void> openSheet(BuildContext context, Widget child) => showModalBottomShe
       enableDrag: false,
       backgroundColor: Colors.transparent,
       elevation: 0,
+      sheetAnimationStyle: Motion.still ? AnimationStyle.noAnimation : null,
       builder: (_) => _Pull(child: child),
     );
 

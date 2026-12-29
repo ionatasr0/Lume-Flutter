@@ -8,7 +8,7 @@ Desde a etapa 1 de "Motor sem helper" o Lume é o único decodificador, sem inte
 
 Desde a etapa 3 o app não usa Media3: a fila, o relógio, as transições, o foco de áudio e a sessão de mídia são do LumePlayer e do PlaybackService. A leitura das tags de normalização usa o arquivo original. Esta integração não comprova Bit-Perfect.
 
-Não existe mais o modo desligado: o arquivo original nunca vai ao MediaCodec do Android. Se o Lume não abrir ou não ler uma faixa, o erro sobe ao usuário e não há renderer nem decodificador alternativo. Uma thread de áudio própria lê o PCM do Lume, aplica os efeitos do Lume e o entrega à saída (PcmOut.kt), que toca por AAudio em C++ (output/). As formas de onda também são lidas pelo Lume. MediaExtractor continua apenas para ler metadados (formato e taxa), sem decodificar. Nenhum decodificador, extrator ou sink do Media3 ou do MediaCodec participa da reprodução.
+O Lume é o decodificador padrão. Em Ajustes › Reprodução a pessoa pode escolher "Sistema" (SystemDecoder.kt, MediaExtractor e MediaCodec); os dois entregam o mesmo PCM estéreo, e o app nunca troca um pelo outro sozinho: se o escolhido não abrir ou não ler uma faixa, o erro sobe ao usuário. Uma thread de áudio própria lê esse PCM, aplica os efeitos do Lume e o entrega à saída (PcmOut.kt), que toca por AAudio em C++ (output/). As formas de onda também são lidas pelo Lume. Nada do Media3 participa da reprodução.
 
 A biblioteca lê as tags de WMA e APE diretamente nos cabeçalhos. A duração ASF pode diferir em milissegundos da saída efetiva. O seek WMA Lossless ainda pode percorrer a faixa desde o início.
 

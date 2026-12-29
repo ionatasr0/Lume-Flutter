@@ -307,7 +307,7 @@ class LabSlider extends StatelessWidget {
           Row(
             spacing: 12,
             children: [
-              Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: c.body)),
+              Expanded(child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: c.body)),
               Text(shown, maxLines: 1, style: c.tiny.copyWith(color: c.accentOnBg)),
             ],
           ),

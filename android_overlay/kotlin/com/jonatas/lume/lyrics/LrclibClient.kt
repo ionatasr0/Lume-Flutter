@@ -1,5 +1,6 @@
 package com.jonatas.lume.lyrics
 
+import com.jonatas.lume.data.LumeSettings
 import com.jonatas.lume.data.Track
 import org.json.JSONArray
 import org.json.JSONException
@@ -95,6 +96,8 @@ object LrclibClient {
     private class Response(val code: Int, val body: String)
 
     private fun request(path: String, params: List<Pair<String, String>>): Response? {
+        // Trocou para "Própria faixa" com uma busca no caminho: ela para aqui.
+        if (!LumeSettings.lyrics.value.online) return null
         val query = params.joinToString("&") { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8") }
         val conn = try {
             URL("$BASE$path?$query").openConnection() as HttpURLConnection

@@ -422,7 +422,7 @@ class PageHeader extends StatelessWidget {
           children: [
             Btn(Glyphs.back, 'Voltar', () => Navigator.maybePop(context), iconSize: 22),
             const SizedBox(width: 4),
-            Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.c.pageTitle)),
+            Expanded(child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.c.pageTitle)),
             ?trailing,
           ],
         ),

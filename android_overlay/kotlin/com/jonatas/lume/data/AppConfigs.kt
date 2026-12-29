@@ -141,14 +141,15 @@ enum class NormalizeMode(val key: String, val label: String) {
     }
 }
 
-/** Ajustes › Reprodução. O fade de saída e os segundos continuam no [LabsConfig]. */
+/** Ajustes › Reprodução. O Labs mostra e muda estes mesmos valores. */
 data class PlaybackConfig(
     /** Ao abrir o app, devolve a última fila parada na mesma música. */
     val resume: Boolean = true,
     /** Pausa quando o fone desconecta. */
     val pauseOnDisconnect: Boolean = true,
-    /** A música começa baixinho e sobe (mesmos segundos do fade de saída). */
-    val fadeIn: Boolean = false,
+    /** Segundos em que a música começa baixinho e sobe, e em que desce ao terminar. Zero: desligado. */
+    val fadeIn: Int = 0,
+    val fadeOut: Int = 0,
     val normalize: NormalizeMode = NormalizeMode.Track,
     /** Opção destacada no timer para dormir do player. */
     val defaultTimer: Int = 30,
@@ -156,12 +157,25 @@ data class PlaybackConfig(
     val labsStartFlat: Boolean = false,
     /** Bit perfect: com um DAC USB, o som sai do jeito que está no arquivo (sem EQ, efeitos nem normalização). */
     val bitPerfect: Boolean = false,
-)
+    /** O timer acabou no meio de uma música: espera ela chegar ao fim. */
+    val timerFinish: Boolean = true,
+    /** O que aparece no player, embaixo do nome da música. */
+    val showPhone: Boolean = true,
+    val showFile: Boolean = true,
+    /** Quem abre os arquivos: o motor Lume ou os decodificadores do Android. Só muda por escolha da pessoa. */
+    val systemDecoder: Boolean = false,
+    /** Pausa quando o volume de mídia chega a zero. */
+    val pauseAtZero: Boolean = true,
+) {
+    companion object {
+        const val MAX_FADE = 12
+    }
+}
 
 /** Ajustes › Pastas e biblioteca. Caminhos no formato de [Track.folderPath]. */
 data class LibraryConfig(
-    /** Esconde áudios com menos de 30 s (toques, notificações, vinhetas). */
-    val skipShort: Boolean = true,
+    /** Esconde áudios com menos segundos que isto (toques, notificações, vinhetas). Zero: mostra todos. */
+    val shortSeconds: Int = 30,
     /** Mostra os áudios e mensagens de voz do WhatsApp. */
     val whatsapp: Boolean = false,
     val ignored: Set<String> = emptySet(),
@@ -171,11 +185,11 @@ data class LibraryConfig(
     val hideDuplicates: Boolean = false,
     /** Faixas ocultas pelo menu ⋮ (id do MediaStore). Voltam em Ajustes › Pastas e biblioteca. */
     val hiddenTracks: Set<Long> = emptySet(),
-) {
-    companion object {
-        const val SHORT_MS = 30_000L
-    }
-}
+    /** O que precisa ser igual para as faixas ficarem no mesmo álbum. Vazio: cada pasta fica separada. */
+    val merge: Set<AlbumRule> = setOf(AlbumRule.Album, AlbumRule.Artist),
+    /** Usa a imagem da pasta (folder.png, albumart.jpg…) quando a faixa não tem capa própria. */
+    val folderArt: Boolean = true,
+)
 
 /** Modo leve: menos desfoque e sem animações de entrada. */
 enum class LightMode(val key: String, val label: String) {

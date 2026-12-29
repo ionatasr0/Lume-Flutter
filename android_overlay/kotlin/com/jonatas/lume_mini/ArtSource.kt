@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
 import androidx.core.graphics.scale
+import com.jonatas.lume.data.LumeSettings
 import java.io.File
 
 /**
@@ -23,12 +24,17 @@ object ArtSource {
     /** Pasta → imagem escolhida ("" = nenhuma), para não listar a pasta a cada faixa. */
     private val folderPicks = LruCache<String, String>(256)
 
+    /** Chegou imagem nova na pasta: olha de novo. */
+    fun forgetFolders() = folderPicks.evictAll()
+
     fun decode(context: Context, trackId: Long, px: Int): Bitmap? {
         if (trackId <= 0) return null
         // A imagem que a pessoa escolheu para o álbum vale mais que a do arquivo.
         ArtPicks.ofTrack(context, trackId)?.let { photo(it, px) }?.let { return it }
         val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, trackId)
         embedded(context, uri, px)?.let { return it }
+        // O Android também olha a pasta quando monta a miniatura.
+        if (!LumeSettings.library.value.folderArt) return null
         folderCover(context.contentResolver, uri, px)?.let { return it }
         if (Build.VERSION.SDK_INT < 29) return null
         return runCatching { context.contentResolver.loadThumbnail(uri, Size(px, px), null) }.getOrNull()
@@ -60,11 +66,11 @@ object ArtSource {
         sampled(px) { BitmapFactory.decodeFile(picked, it) }
     }.getOrNull()
 
-    /** cover/folder/front/album; sem um desses nomes, a única imagem da pasta (menos nas pastas gerais). */
+    /** cover/folder/albumart/front/album; sem um desses nomes, a única imagem da pasta (menos nas pastas gerais). */
     private fun pick(folder: File): String {
         val images = folder.listFiles { f -> f.isFile && f.extension.lowercase() in setOf("jpg", "jpeg", "png") } ?: return ""
         val generic = folder.name.lowercase() in setOf("0", "download", "downloads", "music")
-        return (listOf("cover", "folder", "front", "album")
+        return (listOf("cover", "folder", "albumart", "front", "album")
             .firstNotNullOfOrNull { name -> images.find { it.nameWithoutExtension.equals(name, ignoreCase = true) } }
             ?: images.singleOrNull()?.takeUnless { generic })?.path.orEmpty()
     }

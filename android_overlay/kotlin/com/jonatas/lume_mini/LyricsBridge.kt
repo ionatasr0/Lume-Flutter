@@ -6,7 +6,7 @@ import android.view.WindowManager
 import com.jonatas.lume.data.Connectivity
 import com.jonatas.lume.data.LibraryRepository
 import com.jonatas.lume.data.LibraryState
-import com.jonatas.lume.data.LyricsTextSize
+import com.jonatas.lume.data.LyricsConfig
 import com.jonatas.lume.data.LumeSettings
 import com.jonatas.lume.data.Track
 import com.jonatas.lume.lyrics.LyricRow
@@ -15,7 +15,6 @@ import com.jonatas.lume.lyrics.LyricWord
 import com.jonatas.lume.lyrics.Lyrics
 import com.jonatas.lume.lyrics.LyricsChoice
 import com.jonatas.lume.lyrics.LyricsRepository
-import com.jonatas.lume.lyrics.WordLyricsClient
 import com.jonatas.lume.playback.Playback
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
@@ -49,12 +48,8 @@ class LyricsBridge(private val activity: Activity, messenger: BinaryMessenger) {
                 watching?.cancel()
                 watching = scope.launch {
                     launch {
-                        combine(LumeSettings.lyrics, LumeSettings.network, LumeSettings.onlineAsked, Connectivity.online) { cfg, network, asked, internet ->
-                            mapOf(
-                                "synced" to cfg.synced, "word" to cfg.wordByWord, "glow" to cfg.glow, "size" to cfg.textSize.key,
-                                "files" to cfg.useFiles, "embedded" to cfg.useEmbedded, "online" to cfg.useOnline, "save" to cfg.saveOffline,
-                                "network" to network, "asked" to asked, "internet" to internet,
-                            )
+                        combine(LumeSettings.lyrics, Connectivity.online) { cfg, internet ->
+                            mapOf("word" to cfg.wordByWord, "glow" to cfg.glow, "size" to cfg.size, "online" to cfg.online, "internet" to internet)
                         }.distinctUntilChanged().collect { sink.success(it) }
                     }
                     launch { LyricsRepository.arrived.collect { sink.success(mapOf("arrived" to it)) } }
@@ -96,31 +91,13 @@ class LyricsBridge(private val activity: Activity, messenger: BinaryMessenger) {
             }
             "pickFile" -> pick(id, result, FILE, Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"))
             "pickFolder" -> pick(id, result, FOLDER, Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
-            "answer" -> {
-                LumeSettings.answerOnlineLyrics(call.argument<Boolean>("allow") == true)
-                result.success(null)
-            }
-            "network" -> {
-                LumeSettings.setNetworkAllowed(call.argument<Boolean>("allow") == true)
-                result.success(null)
-            }
             "set" -> {
                 LumeSettings.updateLyrics {
                     it.copy(
-                        synced = call.argument<Boolean>("synced")!!, wordByWord = call.argument<Boolean>("word")!!,
-                        glow = call.argument<Boolean>("glow")!!, textSize = LyricsTextSize.fromKey(call.argument<String>("size")),
-                        useFiles = call.argument<Boolean>("files")!!, useEmbedded = call.argument<Boolean>("embedded")!!,
-                        useOnline = call.argument<Boolean>("online")!!, saveOffline = call.argument<Boolean>("save")!!,
+                        wordByWord = call.argument<Boolean>("word")!!, online = call.argument<Boolean>("online")!!,
+                        size = call.argument<Int>("size")!!.coerceIn(LyricsConfig.SIZES),
                     )
                 }
-                result.success(null)
-            }
-            "saved" -> scope.launch {
-                val count = withContext(Dispatchers.IO) { LyricsRepository.savedCount(activity) }
-                result.success(mapOf("count" to count, "status" to WordLyricsClient.lastStatus))
-            }
-            "clearSaved" -> scope.launch {
-                LyricsRepository.clearSaved(activity)
                 result.success(null)
             }
             "keepOn" -> {
@@ -136,14 +113,11 @@ class LyricsBridge(private val activity: Activity, messenger: BinaryMessenger) {
 
     private suspend fun load(id: Long, force: Boolean): Map<String, Any?> {
         val lyrics = track(id)?.let { LyricsRepository.load(activity, it, force) }
-        val cfg = LumeSettings.lyrics.value
         return withContext(Dispatchers.Default) {
             mapOf(
                 "choice" to LyricsRepository.choice(activity, id).name,
                 "hasFile" to LyricsRepository.hasManual(activity, id),
                 "shift" to LyricsRepository.shift(id),
-                // Vale perguntar pela busca online? Só se ela puder trazer algo mais animado que isto.
-                "couldImprove" to (lyrics == null || LyricsRepository.rank(lyrics, cfg) < LyricsRepository.bestRank(cfg)),
                 "lyrics" to lyrics?.let(::flat),
             )
         }

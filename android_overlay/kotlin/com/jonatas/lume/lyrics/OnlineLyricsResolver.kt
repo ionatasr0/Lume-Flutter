@@ -42,7 +42,7 @@ internal object OnlineLyricsResolver {
         if (savedLrc?.hasWordTiming == true) return savedLrc
 
         // Palavra por palavra só faz sentido com a letra acompanhando a música.
-        val wantWord = cfg.synced && cfg.wordByWord && !(wnone.isFile && wnone.isFresh())
+        val wantWord = cfg.wordByWord && !(wnone.isFile && wnone.isFresh())
         val savedTxt = if (txt.isFile) readLrc(txt) else null
         if (!wantWord) {
             savedLrc?.let { return it }
@@ -61,16 +61,14 @@ internal object OnlineLyricsResolver {
                 is WordLyricsClient.Result.Found -> {
                     val parsed = TtmlParser.parse(w.ttml, WordLyricsClient.SOURCE)
                     if (parsed != null && parsed.hasWordTiming) {
-                        if (cfg.saveOffline) {
-                            save(ttml, w.ttml)
-                            wnone.delete()
-                        }
+                        save(ttml, w.ttml)
+                        wnone.delete()
                         return parsed
                     }
                     if (parsed != null && parsed.isSynced) lineFromWordSource = w.ttml to parsed
-                    if (cfg.saveOffline) save(wnone, "")
+                    save(wnone, "")
                 }
-                WordLyricsClient.Result.NotFound -> if (cfg.saveOffline) save(wnone, "")
+                WordLyricsClient.Result.NotFound -> save(wnone, "")
                 WordLyricsClient.Result.Failed -> onRetryable()
             }
         }
@@ -80,26 +78,24 @@ internal object OnlineLyricsResolver {
         savedWord?.let { return it }
         val fallback = lineFromWordSource?.second
         if (savedTxt != null && txt.isFresh()) return fallback ?: savedTxt
-        if (none.isFile && none.isFresh()) return fallback?.also { keepWordSource(cfg, ttml, lineFromWordSource) }
+        if (none.isFile && none.isFresh()) return fallback?.also { keepWordSource(ttml, lineFromWordSource) }
 
         return when (val r = LrclibClient.find(OnlineTitles.cleanTitle(title), artist, album, durationMs)) {
             is LrclibClient.Result.Found -> {
                 val syncedText = r.synced
                 val synced = syncedText?.let { LrcParser.parse(it, LyricsRepository.SOURCE_ONLINE) }?.takeIf { it.isSynced }
                 if (syncedText != null && synced != null) {
-                    if (cfg.saveOffline) {
-                        save(lrc, syncedText)
-                        txt.delete()
-                        none.delete()
-                    }
+                    save(lrc, syncedText)
+                    txt.delete()
+                    none.delete()
                     synced
                 } else if (fallback != null) {
-                    keepWordSource(cfg, ttml, lineFromWordSource)
+                    keepWordSource(ttml, lineFromWordSource)
                     fallback
                 } else {
                     val plainText = r.plain
                     val plain = plainText?.let { LrcParser.parse(it, LyricsRepository.SOURCE_ONLINE) }?.takeIf { !it.isEmpty }
-                    if (plainText != null && plain != null && cfg.saveOffline) {
+                    if (plainText != null && plain != null) {
                         save(txt, plainText)
                         none.delete()
                     }
@@ -107,8 +103,8 @@ internal object OnlineLyricsResolver {
                 }
             }
             LrclibClient.Result.NotFound -> {
-                if (cfg.saveOffline) save(none, "")
-                if (fallback != null) keepWordSource(cfg, ttml, lineFromWordSource)
+                save(none, "")
+                if (fallback != null) keepWordSource(ttml, lineFromWordSource)
                 fallback ?: savedTxt
             }
             LrclibClient.Result.Failed -> {
@@ -119,8 +115,8 @@ internal object OnlineLyricsResolver {
     }
 
     /** Guarda a versão linha por linha do Better Lyrics quando ela é a melhor que existe. */
-    private fun keepWordSource(cfg: LyricsConfig, ttml: File, found: Pair<String, Lyrics>?) {
-        if (cfg.saveOffline && found != null) save(ttml, found.first)
+    private fun keepWordSource(ttml: File, found: Pair<String, Lyrics>?) {
+        if (found != null) save(ttml, found.first)
     }
 
     private fun readTtml(f: File): Lyrics? =

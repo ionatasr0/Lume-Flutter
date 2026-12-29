@@ -130,7 +130,7 @@ class LabsBridge(private val context: Context, messenger: BinaryMessenger) {
 
     private fun pack(c: LabsConfig): Map<String, Any?> = mapOf(
         "eqEnabled" to c.eqEnabled, "preset" to c.preset, "gains" to numbers(c.gains), "bass" to c.bass,
-        "fadeOut" to c.fadeOut, "fadeSeconds" to c.fadeSeconds, "skipSilence" to c.skipSilence,
+        "skipSilence" to c.skipSilence,
         "slowed" to c.slowed, "slowSpeed" to c.slowSpeed, "reverb" to c.reverb, "surround" to c.surround, "funMode" to c.funMode,
         "proEq" to c.proEq, "proGains" to numbers(c.proGains), "proPreset" to c.proPreset,
         "reverbSize" to c.reverbSize, "reverbDamp" to c.reverbDamp, "reverbPreDelay" to c.reverbPreDelay, "reverbType" to c.reverbType,
@@ -149,7 +149,7 @@ class LabsBridge(private val context: Context, messenger: BinaryMessenger) {
         fun gains(key: String, now: List<Float>) = floats(m[key])?.takeIf { it.size == now.size } ?: now
         return c.copy(
             eqEnabled = on("eqEnabled", c.eqEnabled), preset = text("preset", c.preset), gains = gains("gains", c.gains), bass = n("bass", c.bass),
-            fadeOut = on("fadeOut", c.fadeOut), fadeSeconds = n("fadeSeconds", c.fadeSeconds), skipSilence = on("skipSilence", c.skipSilence),
+            skipSilence = on("skipSilence", c.skipSilence),
             slowed = on("slowed", c.slowed), slowSpeed = n("slowSpeed", c.slowSpeed), reverb = n("reverb", c.reverb), surround = on("surround", c.surround),
             funMode = n("funMode", c.funMode), proEq = on("proEq", c.proEq), proGains = gains("proGains", c.proGains), proPreset = text("proPreset", c.proPreset),
             reverbSize = n("reverbSize", c.reverbSize), reverbDamp = n("reverbDamp", c.reverbDamp), reverbPreDelay = n("reverbPreDelay", c.reverbPreDelay),

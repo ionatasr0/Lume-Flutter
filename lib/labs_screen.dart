@@ -8,15 +8,19 @@ import 'labs_widgets.dart';
 import 'phone_card.dart';
 import 'player.dart';
 import 'pro_eq.dart';
+import 'settings_parts.dart';
 import 'shell.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 /// A aba Labs: o equalizador aberto e, embaixo, as outras partes, que abrem no lugar, uma por vez.
 class LabsScreen extends StatefulWidget {
-  const LabsScreen({super.key, required this.player});
+  const LabsScreen({super.key, required this.player, this.alone = false});
 
   final LumePlayer player;
+
+  /// Aberto como tela, com a aba escondida: precisa do voltar.
+  final bool alone;
 
   @override
   State<LabsScreen> createState() => _LabsScreenState();
@@ -103,7 +107,7 @@ class _LabsScreenState extends State<LabsScreen> with AutomaticKeepAliveClientMi
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text('Lume Labs', style: c.pageTitle),
+                  Row(mainAxisSize: MainAxisSize.min, children: [if (widget.alone) Btn(Glyphs.back, 'Voltar', () => Navigator.maybePop(context), iconSize: 22), Text('Labs', style: c.pageTitle)]),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -173,7 +177,6 @@ class _PartRow extends StatelessWidget {
           }(),
         _Part.reproducao => [
             l.speed == 100 ? 'Velocidade normal' : 'Velocidade ${times(l.speed)}',
-            if (l.on('fadeOut')) 'Fade ${l.n('fadeSeconds')} s',
             if (l.on('skipSilence')) 'Pular silêncios',
             if (l.bitPerfect) 'Bit perfect',
           ].join(', '),
@@ -521,21 +524,20 @@ class _Playback extends StatelessWidget {
               (l) => (l.speed, l.funMode == 1),
               (context, now) => now.$1 == 100 ? const SizedBox.shrink() : Hint('Velocidade ${times(now.$1)} por causa do ${now.$2 ? 'Nightcore' : 'Slowed'}, na parte Efeitos.'),
             ),
-            FxSwitch('fadeOut', 'Fade de saída', (l) => 'Termina cada faixa suavemente · ${l.n('fadeSeconds')} s'),
-            Pick((l) => l.on('fadeOut'), (context, on) => on ? FxChips('fadeSeconds', [for (final s in const [3, 6, 10, 12]) (s, '$s s')], top: 0, bottom: 12) : const SizedBox.shrink()),
-            const LabLine(top: 0),
+            PrefsBuilder((context, prefs) => Column(children: fadeSliders(prefs))),
             FxSwitch('skipSilence', 'Pular silêncios', (_) => 'Corta trechos mudos no começo e no fim'),
           ]),
           LabCard('Saída USB', null, [ValueListenableBuilder(valueListenable: player.output, builder: (context, output, _) => BitPerfectSwitch(output: output))]),
-          LabCard('Motor Lume', const Text('O Lume decodifica tudo sozinho. Não há outro decodificador de reserva.'), [
+          LabCard('Motor e decodificador', const Text('Quem abre os arquivos. Também dá para trocar nos Ajustes.'), [
+            PrefsBuilder((context, prefs) => Column(children: decoderChoices(prefs))),
             ValueListenableBuilder(
               valueListenable: player.heard,
               builder: (context, heard, _) => heard == null
-                  ? const Hint('Lume pronto. Toque uma faixa para ver o formato.')
+                  ? const Hint('Toque uma faixa para ver o formato.')
                   : Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
-                        ['Lume', heard.file.codec, if (heard.file.bits > 0) '${heard.file.bits} bits', '${heard.file.rate} Hz'].join(' · '),
+                        [heard.file.codec, if (heard.file.bits > 0) '${heard.file.bits} bits', '${heard.file.rate} Hz'].join(' · '),
                         style: context.c.tiny.copyWith(color: context.c.accentOnBg),
                       ),
                     ),

@@ -23,12 +23,8 @@ class LyricsPanel extends StatefulWidget {
 }
 
 class _LyricsPanelState extends State<LyricsPanel> {
-  /// "Depois" vale até fechar o app.
-  static bool _later = false;
-
   LyricsAnswer? _answer;
   bool _visible = false;
-  bool _asking = false;
 
   LyricsConfig get _config => LyricsLink.config.value;
 
@@ -39,7 +35,6 @@ class _LyricsPanelState extends State<LyricsPanel> {
     _answer = widget.feed.answerFor(widget.song.id);
     // Sem letra da última vez: pode ter aparecido um arquivo desde então.
     if (_answer != null && _answer!.lyrics == null) widget.feed.load(quiet: true);
-    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _offerOnline() : null);
   }
 
   @override
@@ -67,40 +62,10 @@ class _LyricsPanelState extends State<LyricsPanel> {
 
   void _changed() {
     final answer = widget.feed.answerFor(widget.song.id);
-    final other = answer != _answer;
     setState(() => _answer = answer);
-    if (other) _offerOnline();
   }
 
   Future<void> _load({bool quiet = false, bool force = false}) => widget.feed.load(quiet: quiet, force: force);
-
-  /// Pergunta uma vez, só quando buscar online pode melhorar o que está na tela.
-  Future<void> _offerOnline() async {
-    final answer = _answer;
-    final cfg = _config;
-    if (answer == null || _asking || _later || cfg.asked || cfg.network || !cfg.online || !answer.couldImprove || !_visible) return;
-    _asking = true;
-    final c = context.c;
-    final allow = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: c.surface2,
-        shape: const RoundedRectangleBorder(borderRadius: Corner.card),
-        title: Text('Letras animadas online?', style: c.cardTitle),
-        content: Text(
-          'O Lume pode buscar letras animadas na internet (Better Lyrics e LRCLIB) sempre que possível, enviando o nome da música, artista, álbum e duração. '
-          'Dá para mudar em Ajustes › Letras.',
-          style: c.small.copyWith(color: Colors.white.withValues(alpha: 0.8), height: 1.45),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Não, só as locais', style: c.button)),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: Text('Sempre permitir', style: c.button.copyWith(color: c.accent))),
-        ],
-      ),
-    );
-    _asking = false;
-    allow == null ? _later = true : await LyricsLink.answer(allow: allow);
-  }
 
   Future<void> _pickFile() async {
     final ok = await LyricsLink.pickFile(widget.song.id);
@@ -117,7 +82,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
     final answer = _answer;
     final lyrics = answer?.lyrics;
     final loading = widget.feed.loadingFor(widget.song.id);
-    final synced = lyrics != null && lyrics.rows.isNotEmpty && _config.synced;
+    final synced = lyrics != null && lyrics.rows.isNotEmpty;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -147,7 +112,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
 
   Widget _plain(BuildContext context, Lyrics lyrics) {
     final c = context.c;
-    final size = _config.size.points - 2;
+    final size = _config.size - 2.0;
     return FadeEdges(
       child: ListView(
         padding: const EdgeInsets.symmetric(vertical: 40),
@@ -200,7 +165,6 @@ class _LyricsPanelState extends State<LyricsPanel> {
   Widget _none(BuildContext context) {
     final c = context.c;
     final cfg = _config;
-    final offer = cfg.online && !cfg.network;
     final soft = Colors.white.withValues(alpha: 0.15);
     return Center(
       child: SingleChildScrollView(
@@ -210,20 +174,14 @@ class _LyricsPanelState extends State<LyricsPanel> {
             Text('Sem letra para esta música', textAlign: TextAlign.center, style: c.cardTitle),
             const SizedBox(height: 8),
             Text(
-              offer
-                  ? 'O Lume pode buscar a letra online (Better Lyrics e LRCLIB). Para isso, permita o acesso à rede. Só as letras usam a internet.'
-                  : cfg.online && cfg.internet
-                      ? 'Não achamos a letra no aparelho nem online. Coloque um .lrc com o mesmo nome ao lado da música, ou escolha o arquivo.'
-                      : 'O Lume procura um .lrc com o mesmo nome ao lado da música e a letra embutida no arquivo. Para ler os .lrc, autorize a pasta das suas músicas uma vez.',
+              cfg.online && cfg.internet
+                  ? 'Não achamos a letra no aparelho nem online. Coloque um .lrc com o mesmo nome ao lado da música, ou escolha o arquivo.'
+                  : 'O Lume procura um .lrc com o mesmo nome ao lado da música e a letra embutida no arquivo. Para ler os .lrc, autorize a pasta das suas músicas uma vez.',
               textAlign: TextAlign.center,
               style: c.small.copyWith(color: Colors.white.withValues(alpha: 0.8), height: 1.4),
             ),
             const SizedBox(height: 18),
-            if (offer) ...[
-              Pill('Permitir busca online', null, () => LyricsLink.allowNetwork(true), bg: c.accent, ink: c.accentInk, height: 46),
-              const SizedBox(height: 10),
-            ],
-            Pill('Autorizar pasta de músicas', null, _pickFolder, bg: offer ? soft : c.text, ink: offer ? c.text : c.bg, height: 46),
+            Pill('Autorizar pasta de músicas', null, _pickFolder, bg: c.text, ink: c.bg, height: 46),
             const SizedBox(height: 10),
             Pill('Escolher arquivo .lrc', null, _pickFile, bg: soft, ink: c.text, height: 46),
           ],

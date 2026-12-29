@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'delete_song.dart';
 import 'icons.dart';
+import 'motion.dart';
 import 'move_sheet.dart';
 import 'player.dart';
 import 'playlist_dialogs.dart';
@@ -36,9 +37,9 @@ class _MenuRoute extends PopupRoute<void> {
   @override
   String get barrierLabel => 'Fechar menu';
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 200);
+  Duration get transitionDuration => Motion.time(200);
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 130);
+  Duration get reverseTransitionDuration => Motion.time(130);
 
   @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> _) {

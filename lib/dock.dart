@@ -55,7 +55,7 @@ class _DockState extends State<Dock> with SingleTickerProviderStateMixin {
   }
 
   void _begin() {
-    if (widget.store.state != StoreState.loading && _entrance.isDismissed) _entrance.forward();
+    if (widget.store.state != StoreState.loading && _entrance.isDismissed) Motion.still ? _entrance.value = 1 : _entrance.forward();
   }
 
   static final _pop = Motion.run(Motion.spring(0.55, 420), 0, 1);
@@ -85,7 +85,7 @@ class _DockState extends State<Dock> with SingleTickerProviderStateMixin {
     final mini = ValueListenableBuilder(
       valueListenable: widget.player.nowId,
       builder: (context, id, _) => AnimatedSize(
-        duration: const Duration(milliseconds: 320),
+        duration: Motion.time(320),
         curve: SpringCurve(Motion.soft, 0.32),
         alignment: Alignment.topCenter,
         child: id == null
@@ -199,8 +199,6 @@ class _Tabs extends StatefulWidget {
 }
 
 class _TabsState extends State<_Tabs> with SingleTickerProviderStateMixin {
-  static const _tabs = LumeTab.values;
-
   /// O ícone da aba que acabou de abrir encolhe e volta com um pulinho.
   static final _spring = Motion.spring(0.5, 420);
   late final _bounce = AnimationController.unbounded(vsync: this, value: 1);
@@ -212,7 +210,7 @@ class _TabsState extends State<_Tabs> with SingleTickerProviderStateMixin {
     _shellTab.addListener(_hop);
   }
 
-  void _hop() => _bounce.animateWith(Motion.run(_spring, 0, 1));
+  void _hop() => Motion.still ? _bounce.value = 1 : _bounce.animateWith(Motion.run(_spring, 0, 1));
 
   @override
   void dispose() {
@@ -225,7 +223,8 @@ class _TabsState extends State<_Tabs> with SingleTickerProviderStateMixin {
   void _dragTo(Offset at, Size size) {
     final (x, width) = widget.upright ? (at.dy, size.height) : (at.dx, size.width);
     final shell = Shell.of(context);
-    final tab = _tabs[(x / (width / _tabs.length)).floor().clamp(0, _tabs.length - 1)];
+    final tabs = shell.tabs.value;
+    final tab = tabs[(x / (width / tabs.length)).floor().clamp(0, tabs.length - 1)];
     if (tab == shell.tab.value) return;
     HapticFeedback.selectionClick();
     shell.goTo(tab);
@@ -235,7 +234,7 @@ class _TabsState extends State<_Tabs> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final c = context.c;
     final shell = Shell.of(context);
-    return LayoutBuilder(
+    return ValueListenableBuilder(valueListenable: shell.tabs, builder: (context, tabs, _) => LayoutBuilder(
       builder: (context, box) => GestureDetector(
         onHorizontalDragStart: widget.upright ? null : (d) => _dragTo(d.localPosition, box.biggest),
         onHorizontalDragUpdate: widget.upright ? null : (d) => _dragTo(d.localPosition, box.biggest),
@@ -246,7 +245,7 @@ class _TabsState extends State<_Tabs> with SingleTickerProviderStateMixin {
           child: Flex(
             direction: widget.upright ? Axis.vertical : Axis.horizontal,
             children: [
-              for (final (i, tab) in _tabs.indexed)
+              for (final (i, tab) in tabs.indexed)
                 Expanded(
                   child: ValueListenableBuilder(
                     valueListenable: shell.tab,
@@ -260,7 +259,7 @@ class _TabsState extends State<_Tabs> with SingleTickerProviderStateMixin {
                           // A cor acompanha o arrastar das páginas.
                           animation: Listenable.merge([shell.pages, widget.entrance, _bounce]),
                           builder: (context, _) {
-                            final page = shell.pages.hasClients && shell.pages.position.haveDimensions ? shell.pages.page! : shell.tab.value.index.toDouble();
+                            final page = shell.pages.hasClients && shell.pages.position.haveDimensions ? shell.pages.page! : tabs.indexOf(shell.tab.value).toDouble();
                             final near = (1 - (page - i).abs()).clamp(0.0, 1.0);
                             final pop = widget.pop(i);
                             return Center(
@@ -279,7 +278,7 @@ class _TabsState extends State<_Tabs> with SingleTickerProviderStateMixin {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 

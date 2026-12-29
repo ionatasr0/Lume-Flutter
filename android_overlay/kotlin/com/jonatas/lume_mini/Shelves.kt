@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.os.StatFs
 import com.jonatas.lume.data.Library
+import com.jonatas.lume.data.LumeSettings
 import com.jonatas.lume.data.Track
 import com.jonatas.lume.data.UserStore
 import com.jonatas.lume.data.lossless
@@ -48,7 +49,7 @@ object Shelves {
         "added" to it.dateAdded, "year" to it.year, "track" to it.trackNumber, "bytes" to it.sizeBytes,
         "words" to "${it.title} ${it.artist} ${it.album}".fold(),
         // Trocar a capa muda o tamanho do arquivo: serve para saber que a miniatura guardada ficou velha.
-        "modified" to (it.dateAdded xor it.sizeBytes xor ArtPicks.stamp(context, it.id, it.albumId)), "uri" to it.uri.toString(),
+        "modified" to (it.dateAdded xor it.sizeBytes xor ArtPicks.stamp(context, it.id, it.albumId) xor if (LumeSettings.library.value.folderArt) 0L else NO_FOLDER_ART), "uri" to it.uri.toString(),
     )
 
     /** Sem acento e em minúsculas, para a busca não refazer isso a cada letra digitada. */
@@ -84,6 +85,9 @@ object Shelves {
     }
 
     private const val HALF = 400
+
+    /** Ligar ou desligar a imagem da pasta também faz a miniatura guardada deixar de valer. */
+    private const val NO_FOLDER_ART = 0x5F3759DFL shl 20
 
     /** O armazenamento onde a pasta mora (memória interna ou cartão) e quantas vezes as músicas dela tocaram. */
     fun folderInfo(path: String, ids: LongArray): Map<String, Any> {

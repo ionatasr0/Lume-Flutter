@@ -17,6 +17,10 @@ enum SongSort {
 /// As escolhas de aparência. Quem guarda é o lado Android, no mesmo lugar do Lume.
 class Look extends ChangeNotifier {
   Look._(Map<String, Object?> saved) {
+    _read(saved);
+  }
+
+  void _read(Map<String, Object?> saved) {
     theme = LumeTheme.values.firstWhere((t) => t.key == saved['theme'], orElse: () => LumeTheme.preto);
     final color = saved['accent'] as int?;
     // O lilás guardado até a 0.16 era um tiquinho diferente.
@@ -33,6 +37,12 @@ class Look extends ChangeNotifier {
   }
 
   static Future<void> load() async => now = Look._(await Library.look());
+
+  /// Depois de restaurar um backup.
+  static Future<void> reload() async {
+    now._read(await Library.look());
+    now.notifyListeners();
+  }
 
   static Look now = Look._(const {});
 
@@ -61,7 +71,7 @@ class Look extends ChangeNotifier {
     dark = theme == LumeTheme.preto ? palette : Palette(LumeTheme.preto, accent);
   }
 
-  late final Map<String, Object?> _folderOrders;
+  late Map<String, Object?> _folderOrders;
 
   ({FolderSort sort, bool descending}) folderOrder(String path) {
     final sort = FolderSort.values.firstWhere((s) => s.key == _folderOrders[path], orElse: () => FolderSort.titulo);

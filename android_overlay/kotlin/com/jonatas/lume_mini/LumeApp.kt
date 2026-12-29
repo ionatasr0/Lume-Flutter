@@ -2,6 +2,7 @@ package com.jonatas.lume_mini
 
 import android.app.Application
 import android.app.NotificationManager
+import com.jonatas.lume.data.LibraryRepository
 import java.io.File
 
 /** Nasce antes de qualquer tela, serviço ou botão de mídia: ninguém lê os dados antes de [OldNames]. */
@@ -11,6 +12,7 @@ class LumeApp : Application() {
         if (OldNames.move(File(applicationInfo.dataDir, "shared_prefs"))) {
             getSystemService(NotificationManager::class.java).deleteNotificationChannel("${OldNames.OLD}_playback")
         }
+        LibraryRepository.pinnedAlbums = { ArtPicks.albums(this) }
     }
 }
 

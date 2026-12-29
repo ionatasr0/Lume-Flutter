@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# O APK tem o motor Lume e nenhum outro player?
+# O APK tem o motor Lume e nenhum player de fora? O MediaCodec é o decodificador "Sistema", que só toca se a pessoa escolher.
 set -euo pipefail
 apk=$1
 grep -q 'lib/arm64-v8a/liblume.so' <(unzip -l "$apk") || { echo "::error::faltou liblume.so no APK"; exit 1; }
@@ -7,7 +7,7 @@ if unzip -l "$apk" | grep "lib/" | grep -qv arm64-v8a; then echo "::error::o APK
 pasta=$(mktemp -d)
 trap 'rm -r "$pasta"' EXIT
 unzip -q "$apk" 'classes*.dex' -d "$pasta"
-for nome in 'androidx/media3' 'com/google/android/exoplayer' 'com/ryanheise' 'Landroid/media/MediaCodec;' 'com/interbus'; do
+for nome in 'androidx/media3' 'com/google/android/exoplayer' 'com/ryanheise' 'com/interbus'; do
   if grep -aq "$nome" "$pasta"/classes*.dex; then echo "::error::$nome apareceu no APK"; exit 1; fi
 done
 grep -aq 'com/jonatas/lume/engine/LumeNative' "$pasta"/classes*.dex || { echo "::error::a ponte do motor sumiu do APK"; exit 1; }
@@ -19,4 +19,4 @@ chave=a47ed0c2df0dba446bf4065c2c4ef96a3b4a2f00386e3fcb85d62be186cf0b9c
 apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
 "$apksigner" verify --print-certs "$apk" | tee "$pasta/chave.txt"
 grep -qi "SHA-256 digest: $chave" "$pasta/chave.txt" || { echo "::error::o APK saiu com outra assinatura: não instalaria por cima"; exit 1; }
-echo "APK só com o motor Lume e com a assinatura certa."
+echo "APK com o motor Lume, nenhum player de fora e a assinatura certa."

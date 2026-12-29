@@ -51,6 +51,12 @@ class LumePlayer extends ChangeNotifier {
   /// Quando o timer para a música; nulo se está desligado.
   final sleepAt = ValueNotifier<DateTime?>(null);
 
+  /// Quantos minutos foram pedidos, para marcar a opção.
+  final sleepMinutes = ValueNotifier<int?>(null);
+
+  /// Minutos que faltam; zero se já deu a hora e só falta a faixa acabar. Nulo sem timer.
+  int? get sleepLeft => switch (sleepAt.value?.difference(DateTime.now())) { null => null, final d => d.isNegative ? 0 : d.inMinutes + 1 };
+
   /// O que o motor contou do arquivo que está tocando, só depois que o som dele começou a sair.
   final heard = ValueNotifier<({int id, Heard file})?>(null);
   bool _listened = false;
@@ -137,6 +143,7 @@ class LumePlayer extends ChangeNotifier {
     }
     if (s['sleepAt'] case final int at) {
       sleepAt.value = at == 0 ? null : DateTime.fromMillisecondsSinceEpoch(at);
+      if (at == 0) sleepMinutes.value = null;
       return;
     }
     for (final raw in (s['songs'] as List<Object?>?) ?? const []) {
@@ -233,7 +240,10 @@ class LumePlayer extends ChangeNotifier {
   Future<void> cycleRepeat() => _send('repeat');
   Future<void> favorite(Song song) => _send('favorite', {'id': song.id});
   Future<void> star(Folder folder) => _send('star', {'path': folder.path});
-  Future<void> sleep(int? minutes) => _send('sleep', {'minutes': minutes});
+  Future<void> sleep(int? minutes) {
+    sleepMinutes.value = minutes;
+    return _send('sleep', {'minutes': minutes});
+  }
   Future<void> setVolume(int level) {
     volume.value = (level: level, max: volume.value.max);
     return _send('volume', {'level': level});

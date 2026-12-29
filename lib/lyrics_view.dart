@@ -200,7 +200,7 @@ class _SyncedLyricsState extends State<SyncedLyrics> with SingleTickerProviderSt
   }
 
   TextStyle _style(Palette c) {
-    final size = widget.config.size.points;
+    final size = widget.config.size.toDouble();
     return c.title.weight(700).copyWith(fontSize: size, height: 1.34, letterSpacing: -0.01 * size);
   }
 

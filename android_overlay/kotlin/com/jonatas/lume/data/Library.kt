@@ -6,6 +6,7 @@ import android.database.ContentObserver
 import android.net.Uri
 import com.jonatas.lume.engine.WmaMeta
 import com.jonatas.lume.engine.WmaNative
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -38,6 +39,9 @@ data class Track(
     val sizeBytes: Long = 0L,
     /** WMA Lossless (só o cabeçalho do arquivo diz). */
     val losslessWma: Boolean = false,
+    /** O artista do disco e quem compôs; vazios se o arquivo não diz. */
+    val albumArtist: String = "",
+    val composer: String = "",
 ) {
     val uri: Uri get() = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
     val format: String
@@ -167,6 +171,9 @@ object LibraryRepository {
         scope.launch { load(app) }
     }
 
+    /** Álbuns com uma imagem escolhida pela pessoa: ao juntar ou separar, o número deles se mantém. */
+    var pinnedAlbums: () -> Set<Long> = { emptySet() }
+
     /** Tudo o que o MediaStore devolveu, antes dos filtros de Ajustes › Pastas e biblioteca. */
     @Volatile private var raw: List<Track>? = null
 
@@ -186,7 +193,7 @@ object LibraryRepository {
 
     @Synchronized
     private fun publish(tracks: List<Track>) {
-        val shown = visible(tracks)
+        val shown = AlbumRules.group(visible(tracks), LumeSettings.library.value.merge, pinnedAlbums())
         if (LumeSettings.library.value.hideDuplicates) {
             val (kept, aliases) = Duplicates.collapse(shown)
             _state.value = LibraryState.Ready(Library(kept, aliases))
@@ -198,10 +205,10 @@ object LibraryRepository {
     private fun visible(tracks: List<Track>): List<Track> {
         val cfg = LumeSettings.library.value
         val hideVault = LumeSettings.vaultLocked.value && cfg.vault.isNotEmpty()
-        if (!cfg.skipShort && cfg.whatsapp && cfg.ignored.isEmpty() && cfg.hiddenTracks.isEmpty() && !hideVault) return tracks
+        if (cfg.shortSeconds == 0 && cfg.whatsapp && cfg.ignored.isEmpty() && cfg.hiddenTracks.isEmpty() && !hideVault) return tracks
         return tracks.filter { t ->
             t.id !in cfg.hiddenTracks &&
-                (!cfg.skipShort || t.durationMs >= LibraryConfig.SHORT_MS) &&
+                t.durationMs >= cfg.shortSeconds * 1000L &&
                 (cfg.whatsapp || !t.isWhatsApp()) &&
                 cfg.ignored.none { t.folderPath.isInFolder(it) } &&
                 (!hideVault || cfg.vault.none { t.folderPath.isInFolder(it) })
@@ -209,6 +216,31 @@ object LibraryRepository {
     }
 
     private fun Track.isWhatsApp(): Boolean = dataPath.contains("/WhatsApp", ignoreCase = true)
+
+    /** Pastas fora da lista e as que dá para esconder, cada uma com quantas músicas tem. */
+    class FolderChoice(val path: String, val name: String, val count: Int, val hidden: Boolean)
+
+    fun folderChoices(): List<FolderChoice> {
+        val cfg = LumeSettings.library.value
+        val all = allFolders()
+        val whatsApp = if (cfg.whatsapp) emptySet() else all.filter { f -> f.tracks.any { it.isWhatsApp() } }.map { it.path }.toSet()
+        val hidden = (cfg.ignored + whatsApp).map { path ->
+            // Esconder uma pasta esconde as de dentro. Uma que não existe mais ainda pode voltar para a lista.
+            FolderChoice(path, File(path).name.ifEmpty { "Armazenamento" }, all.filter { it.path.isInFolder(path) }.sumOf { it.tracks.size }, true)
+        }
+        val open = all.filter { f -> hidden.none { f.path.isInFolder(it.path) } }.map { FolderChoice(it.path, it.name, it.tracks.size, false) }
+        return (hidden + open).sortedWith(compareBy({ !it.hidden }, { it.name.lowercase(Locale.ROOT) }))
+    }
+
+    /** Só tira da lista ou devolve: o arquivo continua no celular. */
+    fun hideFolder(path: String, hide: Boolean) = LumeSettings.updateLibrary { cfg ->
+        // As do WhatsApp começam escondidas todas juntas: mostrar uma deixa as outras como estavam.
+        val others = if (hide || cfg.whatsapp || "/WhatsApp" !in path) null else folderChoices().filter { it.hidden && "/WhatsApp" in it.path }.map { it.path }
+        cfg.copy(ignored = (cfg.ignored + others.orEmpty() - path) + if (hide) setOf(path) else emptySet(), whatsapp = cfg.whatsapp || others != null)
+    }
+
+    /** Tudo o que há no aparelho, mesmo o que está fora da lista: favorita em pasta ocultada também vai no backup. */
+    fun everything(): Library? = raw?.let { Library(it) }
 
     /** Todas as pastas com música, inclusive as escondidas pelos filtros (para escolher nos Ajustes). */
     fun allFolders(): List<Folder> = (raw ?: emptyList()).groupBy { it.folderPath }.map { (path, list) ->
@@ -248,9 +280,10 @@ object LibraryRepository {
             MediaStore.Audio.Media.DATA,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.DATE_MODIFIED,
-        )
-        // Os WMA podem vir sem duração do Android; usamos o cabeçalho, logo abaixo.
-        val selection = "(${MediaStore.Audio.Media.DURATION} >= 5000 OR ${MediaStore.Audio.Media.DATA} LIKE '%.wma' OR ${MediaStore.Audio.Media.DATA} LIKE '%.ape')"
+            MediaStore.Audio.Media.COMPOSER,
+        ) + if (Build.VERSION.SDK_INT >= 30) arrayOf(MediaStore.Audio.Media.ALBUM_ARTIST) else emptyArray()
+        // Sem duração não há o que tocar, menos nos WMA e APE: o tempo deles sai do cabeçalho, logo abaixo.
+        val selection = "(${MediaStore.Audio.Media.DURATION} > 0 OR ${MediaStore.Audio.Media.DATA} LIKE '%.wma' OR ${MediaStore.Audio.Media.DATA} LIKE '%.ape')"
         val out = ArrayList<Track>()
         val root = "/storage/emulated/0"
         context.contentResolver.query(
@@ -269,6 +302,8 @@ object LibraryRepository {
             val iData = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
             val iSize = c.getColumnIndex(MediaStore.Audio.Media.SIZE)
             val iModified = c.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
+            val iComposer = c.getColumnIndex(MediaStore.Audio.Media.COMPOSER)
+            val iAlbumArtist = if (Build.VERSION.SDK_INT >= 30) c.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST) else -1
             while (c.moveToNext()) {
                 val data = c.getString(iData).orEmpty()
                 val parent = File(data).parent ?: "/"
@@ -283,7 +318,7 @@ object LibraryRepository {
                         val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
                         WmaNative.meta(context.contentResolver, uri, size)?.also { nativeMeta[id] = stamp to it }
                     }
-                    if ((wma?.durationMs ?: c.getLong(iDur)) < 5000) continue
+                    if ((wma?.durationMs ?: c.getLong(iDur)) <= 0) continue
                 }
                 val artist = wma?.artist ?: c.getString(iArtist).cleanTag() ?: Library.UNKNOWN_ARTIST
                 val title = wma?.title ?: c.getString(iTitle).cleanTag() ?: File(data).nameWithoutExtension
@@ -303,6 +338,8 @@ object LibraryRepository {
                     dataPath = data,
                     sizeBytes = size,
                     losslessWma = data.endsWith(".wma", ignoreCase = true) && wma?.lossless == true,
+                    albumArtist = if (iAlbumArtist >= 0) c.getString(iAlbumArtist).cleanTag().orEmpty() else "",
+                    composer = if (iComposer >= 0) c.getString(iComposer).cleanTag().orEmpty() else "",
                 )
             }
         }
