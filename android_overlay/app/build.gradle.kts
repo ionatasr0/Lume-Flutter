@@ -36,9 +36,19 @@ android {
         versionName = flutter.versionName
     }
 
+    // Sempre a mesma chave, direto do repositório: é ela que deixa um APK novo instalar por cima do antigo.
+    signingConfigs {
+        create("lume") {
+            storeFile = rootProject.file("../signing/teste.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("lume")
             proguardFiles("proguard-rules.pro")
         }
     }

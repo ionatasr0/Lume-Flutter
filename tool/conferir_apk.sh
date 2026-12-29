@@ -14,4 +14,9 @@ grep -aq 'com/jonatas/lume/engine/LumeNative' "$pasta"/classes*.dex || { echo ":
 grep -aq 'com/jonatas/lume/engine/AAudioNative' "$pasta"/classes*.dex || { echo "::error::a saída AAudio sumiu do APK"; exit 1; }
 unzip -q "$apk" lib/arm64-v8a/liblume.so -d "$pasta"
 grep -aq 'libaaudio.so' "$pasta"/lib/arm64-v8a/liblume.so || { echo "::error::o motor não está ligado ao AAudio"; exit 1; }
-echo "APK só com o motor Lume."
+# Outra chave = o Android recusa instalar por cima. Esta é a de signing/teste.keystore.
+chave=a47ed0c2df0dba446bf4065c2c4ef96a3b4a2f00386e3fcb85d62be186cf0b9c
+apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+"$apksigner" verify --print-certs "$apk" | tee "$pasta/chave.txt"
+grep -qi "SHA-256 digest: $chave" "$pasta/chave.txt" || { echo "::error::o APK saiu com outra assinatura: não instalaria por cima"; exit 1; }
+echo "APK só com o motor Lume e com a assinatura certa."

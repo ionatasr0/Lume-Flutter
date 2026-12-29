@@ -8,15 +8,17 @@ import 'motion.dart';
 import 'player.dart';
 import 'shell.dart';
 import 'slide.dart';
+import 'song_store.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 /// A base do app: a barra de abas, só ícones, e o miniplayer solto acima dela. Nas telas abertas por
 /// cima das abas, a barra some e o miniplayer desce.
 class Dock extends StatefulWidget {
-  const Dock({super.key, required this.player, required this.showTabs, this.half = false});
+  const Dock({super.key, required this.player, required this.store, required this.showTabs, this.half = false});
 
   final LumePlayer player;
+  final SongStore store;
   final bool showTabs;
 
   /// Deitado, só na metade esquerda: na outra fica a gaveta de criar playlist.
@@ -28,6 +30,9 @@ class Dock extends StatefulWidget {
   static const gap = 10.0;
   static const tabs = 53.0;
 
+  /// O canto da barra, do lado das páginas.
+  static const corner = Radius.circular(20);
+
   /// Espaço que as páginas deixam livre embaixo.
   static double space(BuildContext context, {bool withTabs = false}) => MediaQuery.viewPaddingOf(context).bottom + mini + gap + (withTabs && !landscape(context) ? tabs : 0) + 14;
 
@@ -36,9 +41,23 @@ class Dock extends StatefulWidget {
 }
 
 class _DockState extends State<Dock> with SingleTickerProviderStateMixin {
-  /// Na abertura do app a base sobe de baixo e os ícones estouram um depois do outro.
-  late final _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..forward();
-  static final _rise = Motion.run(Motion.spring(0.78, 260), 0, 1);
+  /// Na abertura do app a base sobe de baixo e os ícones estouram um depois do outro. Só começa com as
+  /// músicas na mão: antes disso, a leitura do aparelho engolia a animação inteira.
+  late final _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
+  static final _rise = Motion.run(Motion.spring(0.9, 150), 0, 1);
+  static final _lift = SpringCurve(Motion.soft, 0.42);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.store.addListener(_begin);
+    _begin();
+  }
+
+  void _begin() {
+    if (widget.store.state != StoreState.loading && _entrance.isDismissed) _entrance.forward();
+  }
+
   static final _pop = Motion.run(Motion.spring(0.55, 420), 0, 1);
 
   double _at(double delay, SpringSimulation spring) {
@@ -51,6 +70,7 @@ class _DockState extends State<Dock> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    widget.store.removeListener(_begin);
     _entrance.dispose();
     super.dispose();
   }
@@ -92,13 +112,11 @@ class _DockState extends State<Dock> with SingleTickerProviderStateMixin {
       behavior: HitTestBehavior.opaque,
       onTap: () {},
       excludeFromSemantics: true,
-      child: ColoredBox(
-        color: c.surface,
-        child: Column(
-          children: [
-            SizedBox(height: 1, width: double.infinity, child: ColoredBox(color: c.line)),
-            SizedBox(height: Dock.tabs - 1, child: _Tabs(entrance: _entrance, pop: pop)),
-          ],
+      child: DecoratedBox(
+        decoration: BoxDecoration(color: c.surface, border: Border(top: BorderSide(color: c.line)), borderRadius: const BorderRadius.vertical(top: Dock.corner)),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Padding(padding: const EdgeInsets.only(top: 1), child: SizedBox(height: Dock.tabs - 1, child: _Tabs(entrance: _entrance, pop: pop))),
         ),
       ),
     );
@@ -116,8 +134,9 @@ class _DockState extends State<Dock> with SingleTickerProviderStateMixin {
           mini,
           TweenAnimationBuilder(
             tween: Tween<double>(end: widget.showTabs && !wide ? 1 : 0),
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.fastOutSlowIn,
+            // Voltando para as abas, ela sobe com a mola das telas; saindo, só desce.
+            duration: Duration(milliseconds: widget.showTabs ? 420 : 240),
+            curve: widget.showTabs ? _lift : Curves.fastOutSlowIn,
             child: bar,
             builder: (context, shown, child) => ColoredBox(
               color: c.bg.withValues(alpha: 0.9),
@@ -130,7 +149,7 @@ class _DockState extends State<Dock> with SingleTickerProviderStateMixin {
                         ignoring: !widget.showTabs,
                         child: ExcludeSemantics(
                           excluding: !widget.showTabs,
-                          child: ClipRect(child: OverflowBox(alignment: Alignment.topCenter, minHeight: full, maxHeight: full, child: Opacity(opacity: shown, child: child))),
+                          child: ClipRect(child: OverflowBox(alignment: Alignment.topCenter, minHeight: full, maxHeight: full, child: Opacity(opacity: shown.clamp(0.0, 1.0), child: child))),
                         ),
                       ),
               ),
@@ -159,7 +178,7 @@ class Rail extends StatelessWidget {
     final c = context.c;
     final insets = MediaQuery.viewPaddingOf(context);
     return DecoratedBox(
-      decoration: BoxDecoration(color: c.surface, border: Border(right: BorderSide(color: c.line))),
+      decoration: BoxDecoration(color: c.surface, border: Border(right: BorderSide(color: c.line)), borderRadius: const BorderRadius.horizontal(right: Dock.corner)),
       child: Padding(
         padding: EdgeInsets.fromLTRB(insets.left, insets.top, 0, insets.bottom),
         child: SizedBox(width: width, child: _Tabs(entrance: kAlwaysCompleteAnimation, pop: (_) => 1, upright: true)),
@@ -179,8 +198,28 @@ class _Tabs extends StatefulWidget {
   State<_Tabs> createState() => _TabsState();
 }
 
-class _TabsState extends State<_Tabs> {
+class _TabsState extends State<_Tabs> with SingleTickerProviderStateMixin {
   static const _tabs = LumeTab.values;
+
+  /// O ícone da aba que acabou de abrir encolhe e volta com um pulinho.
+  static final _spring = Motion.spring(0.5, 420);
+  late final _bounce = AnimationController.unbounded(vsync: this, value: 1);
+  late final _shellTab = Shell.of(context).tab;
+
+  @override
+  void initState() {
+    super.initState();
+    _shellTab.addListener(_hop);
+  }
+
+  void _hop() => _bounce.animateWith(Motion.run(_spring, 0, 1));
+
+  @override
+  void dispose() {
+    _shellTab.removeListener(_hop);
+    _bounce.dispose();
+    super.dispose();
+  }
 
   /// O dedo arrastando pela barra vai trocando de aba.
   void _dragTo(Offset at, Size size) {
@@ -219,14 +258,14 @@ class _TabsState extends State<_Tabs> {
                       child: SizedBox.expand(
                         child: AnimatedBuilder(
                           // A cor acompanha o arrastar das páginas.
-                          animation: Listenable.merge([shell.pages, widget.entrance]),
+                          animation: Listenable.merge([shell.pages, widget.entrance, _bounce]),
                           builder: (context, _) {
                             final page = shell.pages.hasClients && shell.pages.position.haveDimensions ? shell.pages.page! : shell.tab.value.index.toDouble();
                             final near = (1 - (page - i).abs()).clamp(0.0, 1.0);
                             final pop = widget.pop(i);
                             return Center(
                               child: Transform.scale(
-                                scale: (1 + 0.1 * near) * (0.3 + 0.7 * pop),
+                                scale: (1 + 0.1 * near) * (0.3 + 0.7 * pop) * (shell.tab.value == tab ? 0.76 + 0.24 * _bounce.value : 1),
                                 child: Drawn(tab.glyph, color: Color.lerp(c.muted, c.accentOnBg, near)!.withValues(alpha: pop.clamp(0.0, 1.0))),
                               ),
                             );

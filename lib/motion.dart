@@ -64,6 +64,26 @@ class _PressScaleState extends State<PressScale> with SingleTickerProviderStateM
       );
 }
 
+/// Quem chega com a tela já aberta: escorrega de lado e aparece, uma vez.
+class Arrive extends StatelessWidget {
+  const Arrive({super.key, required this.child});
+
+  final Widget child;
+  static final _curve = SpringCurve(Motion.soft, 0.5);
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder(
+        tween: Tween<double>(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 500),
+        curve: _curve,
+        child: child,
+        builder: (context, p, child) => Transform.translate(
+          offset: Offset((1 - p) * -36, 0),
+          child: Opacity(opacity: p.clamp(0.0, 1.0), child: child),
+        ),
+      );
+}
+
 /// Entrada em cascata: sobe um pouco e aparece. [clock] conta os segundos desde a abertura.
 class Enter extends StatelessWidget {
   const Enter({super.key, required this.clock, this.index = 0, this.distance = 28, required this.child});

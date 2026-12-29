@@ -100,6 +100,7 @@ class _TracksScreenState extends State<TracksScreen> with SingleTickerProviderSt
         itemCount: songs.length,
         itemBuilder: (context, i) {
           final row = SongRow(player: widget.player, song: songs[i], onTap: () => play(i));
+          if (widget.store.fresh.contains(songs[i].id)) return Arrive(key: ValueKey(songs[i].id), child: row);
           return i < 14 ? enter(i, row) : row;
         },
       );
@@ -117,6 +118,7 @@ class _TracksScreenState extends State<TracksScreen> with SingleTickerProviderSt
           itemCount: songs.length,
           itemBuilder: (context, i) {
             final tile = SongTile(player: widget.player, song: songs[i], small: chosen == 4, onTap: () => play(i));
+            if (widget.store.fresh.contains(songs[i].id)) return Arrive(key: ValueKey(songs[i].id), child: tile);
             return i < 8 ? enter(2 + i ~/ 2, tile) : tile;
           },
         ),

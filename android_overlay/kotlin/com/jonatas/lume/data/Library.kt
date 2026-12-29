@@ -11,8 +11,8 @@ import android.os.Looper
 import android.provider.MediaStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -134,7 +134,7 @@ object LibraryRepository {
     private val _state = MutableStateFlow<LibraryState>(LibraryState.Loading)
     val state: StateFlow<LibraryState> = _state
     private var observer: ContentObserver? = null
-    private var reloadJob: Job? = null
+    private val changes = Channel<Unit>(Channel.CONFLATED)
 
     fun start(context: Context, hasPermission: Boolean) {
         val app = context.applicationContext
@@ -146,11 +146,15 @@ object LibraryRepository {
         if (observer == null) {
             val obs = object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
-                    reloadJob?.cancel()
-                    reloadJob = scope.launch {
-                        delay(800)
-                        load(app)
-                    }
+                    changes.trySend(Unit)
+                }
+            }
+            // Junta os avisos de meio segundo numa leitura só, sem esperar a cópia de um álbum inteiro acabar.
+            // Mudança que chega no meio da leitura fica guardada e pede outra.
+            scope.launch {
+                for (change in changes) {
+                    delay(500)
+                    load(app)
                 }
             }
             app.contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, obs)
@@ -166,8 +170,10 @@ object LibraryRepository {
     /** Tudo o que o MediaStore devolveu, antes dos filtros de Ajustes › Pastas e biblioteca. */
     @Volatile private var raw: List<Track>? = null
 
+    @Synchronized
     private fun load(context: Context) {
-        val tracks = runCatching { query(context) }.getOrElse { emptyList() }
+        // Se a leitura falhar, vale a lista de antes: a tela não pode esvaziar por um tropeço do Android.
+        val tracks = runCatching { query(context) }.getOrElse { raw ?: emptyList() }
         raw = tracks
         publish(tracks)
     }

@@ -38,6 +38,10 @@ class _CoverState extends State<Cover> with TickerProviderStateMixin {
   /// Só a capa que chega depois aparece com fade; a que já estava pronta entra direto.
   AnimationController? _fade;
 
+  /// Ela aparece e assenta: chega um pouco maior e volta ao tamanho, sempre dentro do recorte.
+  Animation<double>? _shown;
+  Animation<double>? _zoom;
+
   @override
   void initState() {
     super.initState();
@@ -63,6 +67,8 @@ class _CoverState extends State<Cover> with TickerProviderStateMixin {
     _ticket?.cancel();
     _fade?.dispose();
     _fade = null;
+    _shown = null;
+    _zoom = null;
   }
 
   void _load() {
@@ -74,7 +80,11 @@ class _CoverState extends State<Cover> with TickerProviderStateMixin {
     _delay = Timer(const Duration(milliseconds: 48), () {
       _ticket = Library.askSmall(song, px, (bytes) {
         if (!mounted) return;
-        if (bytes != null) _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 220));
+        if (bytes != null) {
+          final fade = _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 340));
+          _shown = fade.drive(CurveTween(curve: Curves.easeOut));
+          _zoom = fade.drive(Tween(begin: 1.12, end: 1.0).chain(CurveTween(curve: Curves.easeOutCubic)));
+        }
         setState(() {
           _bytes = bytes;
           _empty = bytes == null;
@@ -99,11 +109,11 @@ class _CoverState extends State<Cover> with TickerProviderStateMixin {
                 height: double.infinity,
                 cacheWidth: widget.px,
                 gaplessPlayback: true,
-                opacity: _fade,
+                opacity: _shown,
                 excludeFromSemantics: true,
                 frameBuilder: (context, child, frame, _) {
                   if (frame != null) _fade?.forward();
-                  return child;
+                  return _zoom == null ? child : ScaleTransition(scale: _zoom!, child: child);
                 },
                 errorBuilder: (_, _, _) => const _NoteMark(),
               )

@@ -382,6 +382,23 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('música nova no aparelho entra sozinha na lista', (tester) async {
+    await open(tester);
+    final store = shell(tester).widget.store;
+    final before = store.songs.length;
+    change = (shelves) {
+      final songs = shelves['songs']! as List;
+      return {...shelves, 'songs': [...songs, {...songs.first as Map, 'id': 901, 'title': 'Acabou de chegar', 'added': 1 << 40}]};
+    };
+    await messenger.handlePlatformMessage('lume/library', const StandardMethodCodec().encodeMethodCall(const MethodCall('songsChanged')), (_) {});
+    await settle(tester);
+    expect(store.songs.length, before + 1);
+    expect(find.text('Acabou de chegar'), findsOneWidget);
+    expect(store.fresh, isEmpty);
+    expect(tester.takeException(), isNull);
+    await shot(tester, '163-musica-nova');
+  });
+
   testWidgets('filtro de pasta e Organizar', (tester) async {
     await open(tester);
     await shot(tester, '1-faixas');

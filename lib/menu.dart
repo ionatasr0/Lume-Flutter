@@ -36,9 +36,9 @@ class _MenuRoute extends PopupRoute<void> {
   @override
   String get barrierLabel => 'Fechar menu';
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 140);
+  Duration get transitionDuration => const Duration(milliseconds: 200);
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 90);
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 130);
 
   @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> _) {

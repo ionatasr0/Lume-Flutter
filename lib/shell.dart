@@ -84,7 +84,7 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
     WidgetsBinding.instance.addObserver(this);
     widget.player.nowId.addListener(_prepareArt);
     widget.store.load();
-    Library.onOpenPlayer(_wantPlayer);
+    Library.listen(open: _wantPlayer, songsChanged: widget.store.refresh);
   }
 
   /// Vem da janelinha: se o motor ainda não contou o que toca, espera.
@@ -180,7 +180,7 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
     // Aba longe: pula para a vizinha e só desliza o último passo, sem montar as do meio.
     final gap = to - pages.page!.round();
     if (gap.abs() > 1) pages.jumpToPage(to - gap.sign);
-    await pages.animateToPage(to, duration: const Duration(milliseconds: 320), curve: Curves.fastOutSlowIn);
+    await pages.animateToPage(to, duration: const Duration(milliseconds: 380), curve: Curves.easeInOutCubicEmphasized);
     if (tab.value.index == to) _jumping = false;
   }
 
@@ -231,7 +231,7 @@ class ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBind
                     onNotification: (_) => true,
                     child: Navigator(key: _navigator, observers: [_depth], onGenerateRoute: (_) => LiftRoute(Builder(builder: _tabs), name: 'abas')),
                   ),
-                  Align(alignment: Alignment.bottomCenter, child: RepaintBoundary(child: ValueListenableBuilder(valueListenable: _depth.count, builder: (context, depth, _) => Dock(player: widget.player, showTabs: depth == 0, half: _depth.top == PlaylistEditor.route)))),
+                  Align(alignment: Alignment.bottomCenter, child: RepaintBoundary(child: ValueListenableBuilder(valueListenable: _depth.count, builder: (context, depth, _) => Dock(player: widget.player, store: widget.store, showTabs: depth == 0, half: _depth.top == PlaylistEditor.route)))),
                 ],
               ),
               builder: (context, child) {
@@ -341,7 +341,7 @@ class LiftRoute extends PageRouteBuilder<void> {
       : super(
           settings: RouteSettings(name: name),
           transitionDuration: const Duration(milliseconds: 420),
-          reverseTransitionDuration: const Duration(milliseconds: 200),
+          reverseTransitionDuration: const Duration(milliseconds: 260),
           pageBuilder: (context, _, _) => ColoredBox(color: context.c.bg, child: Material(type: MaterialType.transparency, child: page)),
           transitionsBuilder: (context, animation, _, child) => FadeTransition(
             opacity: CurvedAnimation(parent: animation, curve: const Interval(0, 0.52, curve: Curves.fastOutSlowIn), reverseCurve: Curves.linear),

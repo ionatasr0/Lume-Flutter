@@ -15,7 +15,8 @@ class Library {
 
   static Future<bool> permission() async => await _channel.invokeMethod<bool>('permission') ?? false;
 
-  static Future<Shelves> shelves() async => Shelves.fromMap((await _channel.invokeMapMethod<Object?, Object?>('songs'))!);
+  /// Com [now], a lista que o Kotlin já leu, sem procurar no aparelho de novo.
+  static Future<Shelves> shelves({bool now = false}) async => Shelves.fromMap((await _channel.invokeMapMethod<Object?, Object?>('songs', {'now': now}))!);
 
   static Future<void> saveFolderOrder(String path, String mode, {required bool descending}) => _channel
       .invokeMethod<void>('setFolderOrder', {'path': path, 'mode': mode, 'desc': descending})
@@ -70,10 +71,12 @@ class Library {
   /// Apaga uma cópia feita agora por [moveFile].
   static Future<void> undoCopy(int id) => _channel.invokeMethod<void>('undoCopy', {'id': id});
 
-  /// A janelinha pediu para continuar no player do Lume: agora ou antes de o app abrir.
-  static Future<void> onOpenPlayer(void Function() open) async {
+  /// [open]: a janelinha pediu para continuar no player do Lume, agora ou antes de o app abrir.
+  /// [songsChanged]: entrou, saiu ou mudou música no aparelho.
+  static Future<void> listen({required void Function() open, required void Function() songsChanged}) async {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'openPlayer') open();
+      if (call.method == 'songsChanged') songsChanged();
     });
     if (await _channel.invokeMethod<bool>('wantsPlayer').catchError((Object _) => false) == true) open();
   }

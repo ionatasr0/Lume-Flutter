@@ -16,6 +16,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.jonatas.lume.data.HomeSort
 import com.jonatas.lume.data.HomeView
+import com.jonatas.lume.data.Library
 import com.jonatas.lume.data.LibraryRepository
 import com.jonatas.lume.data.LibraryState
 import com.jonatas.lume.data.LumeSettings
@@ -61,6 +62,9 @@ class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     /** "Abrir no Lume" na janelinha: a tela sobe o player assim que puder. */
     private var openPlayer = false
+    /** A biblioteca que a tela tem agora, e quantos pedidos dela estão a caminho. */
+    private var shown: Library? = null
+    private var asking = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         BlackBox.install(applicationContext)
@@ -91,6 +95,8 @@ class MainActivity : FlutterActivity() {
         super.onStart()
         // Abriu o Lume com a janelinha tocando em outro app: ela sai e a fila de antes volta.
         FloatingActivity.dismiss()
+        // Música baixada com o Lume no fundo: o Android pode ter segurado o aviso.
+        if (shown != null) LibraryRepository.reload(this)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -102,6 +108,7 @@ class MainActivity : FlutterActivity() {
         edits = EditBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         val files = FileMover(this, worker).also { mover = it }
         val library = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lume/library").also { channel = it }
+        scope.launch { LibraryRepository.state.collect { tellChange() } }
         library.setMethodCallHandler { call, result ->
             when (call.method) {
                 "wantsPlayer" -> {
@@ -114,7 +121,7 @@ class MainActivity : FlutterActivity() {
                 "deleteFile" -> files.delete(call.argument<Number>("id")!!.toLong(), result)
                 "undoCopy" -> files.undoCopy(call.argument<Number>("id")!!.toLong(), result)
                 "permission" -> askPermission(result)
-                "songs" -> songs(result)
+                "songs" -> songs(result, now = call.argument<Boolean>("now") == true)
                 "art" -> {
                     val id = call.argument<Number>("id")!!.toLong()
                     val px = call.argument<Int>("px")!!
@@ -234,19 +241,42 @@ class MainActivity : FlutterActivity() {
         pending = null
     }
 
-    /** A biblioteca do Lume: inclui WMA e APE, que o Android nem sempre reconhece. */
-    private fun songs(result: MethodChannel.Result) {
+    /**
+     * A biblioteca do Lume: inclui WMA e APE, que o Android nem sempre reconhece. Com [now], a que já foi
+     * lida, sem procurar de novo.
+     */
+    private fun songs(result: MethodChannel.Result, now: Boolean) {
         val before = LibraryRepository.state.value
-        LibraryRepository.start(this, true)
+        val again = !(now && before is LibraryState.Ready)
+        if (again) LibraryRepository.start(this, true)
+        asking++
         scope.launch {
-            val ready = LibraryRepository.state.first { it is LibraryState.Ready && it !== before } as LibraryState.Ready
-            result.success(
-                withContext(Dispatchers.Default) {
+            try {
+                val ready = LibraryRepository.state.first { it is LibraryState.Ready && (!again || it !== before) } as LibraryState.Ready
+                val shelves = withContext(Dispatchers.Default) {
                     // Músicas copiadas depois entram nas playlists restauradas que as esperavam.
                     UserStore.resolveMissing(ready.library)
                     Shelves.of(this@MainActivity, ready.library)
-                },
-            )
+                }
+                shown = ready.library
+                result.success(shelves)
+            } finally {
+                asking--
+            }
+            // Mudou enquanto a lista era montada.
+            tellChange()
+        }
+    }
+
+    /** Entrou, saiu ou mudou alguma música: a tela busca a lista nova. Releitura igual não incomoda ninguém. */
+    private fun tellChange() {
+        val old = shown ?: return
+        val new = (LibraryRepository.state.value as? LibraryState.Ready)?.library ?: return
+        if (asking > 0 || new === old) return
+        scope.launch {
+            val same = withContext(Dispatchers.Default) { new.tracks == old.tracks }
+            if (shown !== old || asking > 0) return@launch
+            if (same) shown = new else channel?.invokeMethod("songsChanged", null)
         }
     }
 
