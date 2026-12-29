@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -68,6 +70,9 @@ class Prefs {
   /// Quem abre os arquivos é o decodificador do Android, por escolha da pessoa.
   bool get system => _on('system', or: false);
   bool get pauseAtZero => _on('pauseAtZero');
+
+  /// "off", "track" ou "album".
+  String get normalize => _raw['normalize'] as String? ?? 'track';
   DateTime? get lastBackup => _n('lastBackup') == 0 ? null : DateTime.fromMillisecondsSinceEpoch(_n('lastBackup'));
 
   Prefs change(Map<String, Object?> changes) => Prefs({..._raw, ...changes});
@@ -86,6 +91,10 @@ abstract final class PrefsLink {
 
   static Map<String, Object?> _waiting = {};
   static bool _sending = false;
+  static Future<void> _settled = Future.value();
+
+  /// Tudo o que mudou já chegou ao Kotlin.
+  static Future<void> get settled => _sending ? _settled : Future.value();
 
   /// Antes da primeira tela: a ordem das abas e as animações já nascem certas.
   static Future<void> load() async {
@@ -113,6 +122,8 @@ abstract final class PrefsLink {
     _waiting.addAll(changes);
     if (_sending) return;
     _sending = true;
+    final done = Completer<void>();
+    _settled = done.future;
     Map<Object?, Object?>? kept;
     while (_waiting.isNotEmpty) {
       final next = _waiting;
@@ -120,6 +131,7 @@ abstract final class PrefsLink {
       kept = await _tell<Map<Object?, Object?>>('set', next);
     }
     _sending = false;
+    done.complete();
     if (kept != null) _take(Prefs(kept));
   }
 
@@ -146,6 +158,9 @@ abstract final class PrefsLink {
   static Future<Space?> space() async => _space(await _tell('space'));
   static Future<Space?> clearCovers() async => _space(await _tell('clear', {'what': 'covers'}));
   static Future<Space?> clearLyrics() async => _space(await _tell('clear', {'what': 'lyrics'}));
+
+  /// Quantos decibéis a normalização pede para esta música; nulo se o arquivo não diz.
+  static Future<double?> gain(int id) => _tell('gain', {'id': id});
 
   static Future<String?> version() => _tell('version');
   static Future<bool> openGitHub() async => await _tell<bool>('github') ?? false;

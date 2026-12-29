@@ -139,15 +139,27 @@ class MainActivity : FlutterActivity() {
                     val file = call.argument<String>("file")
                     background(result) { Backdrop.of(this, id, file) }
                 }
+                "cover" -> background(result) {
+                    val file = call.argument<String>("file")
+                    val mix = call.argument<LongArray>("mix")
+                    val art = when {
+                        file != null -> ArtSource.photo(file, BIG)
+                        mix != null -> Shelves.mosaic(this, mix)
+                        else -> ArtSource.decode(this, call.argument<Number>("id")!!.toLong(), BIG)
+                    }
+                    art?.let {
+                        CoverBake.of(
+                            it, call.argument<Int>("width")!!, call.argument<Int>("height")!!, call.argument<Int>("most")!!,
+                            call.argument<FloatArray>("stops"), call.argument<IntArray>("alphas"), call.argument<Boolean>("sideways") == true,
+                        )
+                    }
+                }
                 "mosaic" -> {
                     val ids = call.argument<LongArray>("ids")!!
-                    // Pequeno, para as listas, fica guardado; grande, só no alto da tela.
-                    when (val px = call.argument<Int>("px")) {
-                        null -> background(result) { Shelves.mosaic(this, ids)?.let(::jpeg) }
-                        else -> background(result) {
-                            val name = MessageDigest.getInstance("SHA-1").digest(call.argument<String>("key")!!.toByteArray()).joinToString("") { "%02x".format(it) }
-                            kept("x_${name}_$px") { Shelves.mosaic(this, ids, px / 2) }
-                        }
+                    val px = call.argument<Int>("px")!!
+                    background(result) {
+                        val name = MessageDigest.getInstance("SHA-1").digest(call.argument<String>("key")!!.toByteArray()).joinToString("") { "%02x".format(it) }
+                        kept("x_${name}_$px") { Shelves.mosaic(this, ids, px / 2) }
                     }
                 }
                 "fileDetails" -> track(call).let { t -> background(result) { t?.let { FileFacts.details(this, it) } } }
@@ -349,6 +361,8 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
+        /** Lado em que a capa grande é aberta. */
+        private const val BIG = 1024
         const val OPEN_PLAYER = "abrir_player"
 
         /** A ordem escolhida em cada pasta, no mesmo arquivo de preferências do Lume. */

@@ -39,11 +39,91 @@ class PlaybackSettings extends StatelessWidget {
           SettingsSection(
             'Volume',
             SettingsGroup([
+              _Normalize(player, prefs.normalize),
               SwitchRow('Pausar no volume zero', 'Zerou o volume, a música para no ponto em que está', prefs.pauseAtZero, (on) => PrefsLink.change({'pauseAtZero': on})),
             ]),
           ),
         ]),
       );
+}
+
+/// Músicas no mesmo volume, pelo que está escrito no arquivo de cada uma.
+class _Normalize extends StatefulWidget {
+  const _Normalize(this.player, this.mode);
+
+  final LumePlayer player;
+  final String mode;
+
+  @override
+  State<_Normalize> createState() => _NormalizeState();
+}
+
+class _NormalizeState extends State<_Normalize> {
+  static const _choices = [('off', 'Desligada'), ('track', 'Por música'), ('album', 'Por álbum')];
+  Object? _asked;
+  String? _now;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.player.addListener(_ask);
+    _ask();
+  }
+
+  @override
+  void didUpdateWidget(_Normalize old) {
+    super.didUpdateWidget(old);
+    _ask();
+  }
+
+  @override
+  void dispose() {
+    widget.player.removeListener(_ask);
+    super.dispose();
+  }
+
+  Future<void> _ask() async {
+    final id = widget.player.current?.song.id;
+    final asked = (id, widget.mode);
+    if (asked == _asked) return;
+    _asked = asked;
+    _now = null;
+    if (id == null || widget.mode == 'off') return;
+    // A escolha nova precisa chegar ao Kotlin antes da pergunta.
+    await PrefsLink.settled;
+    final db = await PrefsLink.gain(id);
+    if (!mounted || asked != _asked) return;
+    setState(() => _now = switch (db) {
+          null => 'A música de agora não traz esse volume no arquivo: toca como está.',
+          < -0.05 => 'A música de agora toca ${(-db).toStringAsFixed(1).replaceAll('.', ',')} dB mais baixa.',
+          _ => 'A música de agora já é baixa: toca como está.',
+        });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Normalização de volume', style: c.body),
+          Chips([for (final (key, name) in _choices) LabChip(name, () => PrefsLink.change({'normalize': key}), on: key == widget.mode)]),
+          const SizedBox(height: 12),
+          Text(
+            switch (widget.mode) {
+              'off' => 'Cada música toca no volume em que foi gravada.',
+              'album' => 'Abaixa os álbuns mais altos e mantém a diferença entre as faixas de cada um. Vale para arquivos com ReplayGain.',
+              _ => 'Abaixa as músicas mais altas para ficarem parecidas com as outras. Vale para arquivos com ReplayGain.',
+            },
+            style: c.small.copyWith(height: 1.45),
+          ),
+          if (_now != null && widget.mode != 'off') Padding(padding: const EdgeInsets.only(top: 8), child: Text(_now!, style: c.small.copyWith(height: 1.45, color: c.text))),
+        ],
+      ),
+    );
+  }
 }
 
 class _Timer extends StatefulWidget {

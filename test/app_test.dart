@@ -139,7 +139,7 @@ const _config = <String, Object?>{
 
 const _settings = <String, Object?>{
   'tabs': ['inicio', 'colecao', 'pastas', 'playlists', 'labs'], 'hiddenTabs': <String>[], 'animations': true, 'shortSeconds': 30, 'merge': ['album', 'artista'], //
-  'folderArt': true, 'fadeIn': 0, 'fadeOut': 0, 'timerFinish': true, 'showPhone': true, 'showFile': true, 'system': false, 'pauseAtZero': true, 'lastBackup': 0, //
+  'folderArt': true, 'fadeIn': 0, 'fadeOut': 0, 'timerFinish': true, 'showPhone': true, 'showFile': true, 'system': false, 'pauseAtZero': true, 'normalize': 'track', 'lastBackup': 0, //
 };
 
 Map<String, Object?> _labs([Map<String, Object?> changes = const {}]) => {
@@ -168,6 +168,40 @@ Future<Uint8List> _picture(int seed, int px) async {
   return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
 }
 
+/// O que o CoverBake faz no Kotlin: corta no meio, estica sem suavizar e dissolve as bordas.
+Map<String, Object?> _baked(Uint8List px, Map<Object?, Object?> a) {
+  final from = sqrt(px.length / 4).round();
+  final most = a['most']! as int;
+  final w = a['width'] == 0 ? min(from, most) : a['width']! as int;
+  final h = a['width'] == 0 ? min(from, most) : a['height']! as int;
+  final stops = a['stops'] as Float32List?;
+  final alphas = a['alphas'] as Int32List?;
+  final side = a['sideways'] == true;
+  double keep(double t) {
+    if (stops == null) return 1;
+    for (var i = 1; i < stops.length; i++) {
+      if (t <= stops[i]) return ui.lerpDouble(alphas![i - 1], alphas[i], (t - stops[i - 1]) / (stops[i] - stops[i - 1]))! / 255;
+    }
+    return alphas!.last / 255;
+  }
+
+  final out = Uint8List(w * h * 4);
+  final k = from / max(w, h);
+  final along = [for (var i = 0; i < (side ? w : h); i++) keep(i / (side ? w : h))];
+  for (var y = 0; y < h; y++) {
+    final row = ((from - h * k) / 2 + y * k).floor() * from;
+    for (var x = 0; x < w; x++) {
+      final i = (row + ((from - w * k) / 2 + x * k).floor()) * 4;
+      final o = (y * w + x) * 4;
+      final f = along[side ? x : y];
+      for (var c = 0; c < 4; c++) {
+        out[o + c] = (px[i + c] * f).round();
+      }
+    }
+  }
+  return {'width': w, 'height': h, 'pixels': out};
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final sent = <MethodCall>[];
@@ -176,11 +210,14 @@ void main() {
   var answer = _answer(null);
   var folders = <Map<String, Object?>>[];
   var backedUp = true;
+  double? gain;
   var adjustments = <String>[];
   var refuse = false;
   var wantsPlayer = false;
   Map<String, Object?> Function(Map<String, Object?>)? change;
   late Map<(int, int), Uint8List> art;
+  // O PNG de cada capa grande, aberto.
+  final opened = Map<Uint8List, Uint8List>.identity();
   final playing = <Object?, Object?>{
     'ids': Int64List.fromList([for (var i = 1; i <= 24; i++) i]),
     'keys': Int32List.fromList([for (var i = 1; i <= 24; i++) i]),
@@ -242,7 +279,9 @@ void main() {
         art[(i, 132)] = await _picture(i, 132);
       }
       for (var i = 1; i <= 24; i++) {
-        art[(i, 1024)] = await _picture(i, 600);
+        final big = art[(i, 1024)] = await _picture(i, 600);
+        final frame = await (await ui.instantiateImageCodec(big)).getNextFrame();
+        opened[big] = (await frame.image.toByteData())!.buffer.asUint8List();
         art[(i, 96)] = await _picture(i, 12);
       }
     });
@@ -263,6 +302,9 @@ void main() {
           return 'REGISTRO';
         case 'mosaic':
           return art[(1, 1024)];
+        case 'cover':
+          final png = args!['file'] != null ? art[(6, 1024)] : art[(args['mix'] != null ? 1 : args['id']! as int, 1024)];
+          return png == null ? null : _baked(opened[png]!, args);
         case 'fileDetails':
           return <String, Object?>{'bytes': 31457280, 'file': '01 - Noite adentro.flac', 'path': '/storage/emulated/0/Music/Marés/01 - Noite adentro.flac', 'folder': '/storage/emulated/0/Music', 'mime': 'audio/flac', 'rate': 44100, 'bits': 16, 'channels': 2, 'kbps': 912, 'plays': 3};
         case 'soundPath':
@@ -342,6 +384,8 @@ void main() {
           return space;
         case 'clear':
           return space = {...space, a['what']! as String: 0};
+        case 'gain':
+          return gain;
         case 'version':
           return '0.18.0';
         case 'github':
@@ -1105,6 +1149,47 @@ void main() {
     final prefs = PrefsLink.now;
     await tester.pumpWidget(const SizedBox());
     expect((prefs.fadeIn, prefs.fadeOut, prefs.system), (6, 0, true));
+  });
+
+  testWidgets('normalização: começa por música, muda e diz o que faz na música de agora', (tester) async {
+    gain = -7.24;
+    addTearDown(() => gain = null);
+    await open(tester);
+    player.apply(playing);
+    await settings(tester, 'Reprodução');
+    await reach(tester, find.text('Por álbum'));
+    expect(find.text('A música de agora toca 7,2 dB mais baixa.'), findsOneWidget);
+    await shot(tester, '323-normalizacao');
+    gain = null;
+    await tester.tap(find.text('Por álbum'));
+    await settle(tester);
+    expect(sent.lastWhere((c) => c.method == 'set').arguments, {'normalize': 'album'});
+    expect(find.textContaining('não traz esse volume no arquivo'), findsOneWidget);
+    await tester.tap(find.text('Desligada').hitTestable().last);
+    await settle(tester);
+    expect(PrefsLink.now.normalize, 'off');
+    expect(find.textContaining('A música de agora'), findsNothing);
+  });
+
+  testWidgets('a capa que chega com o app escondido só é montada quando a tela volta', (tester) async {
+    await open(tester);
+    player.apply(playing);
+    shell(tester).openPlayer();
+    await settle(tester);
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    final other = shell(tester).widget.store.shelves.songs.firstWhere((s) => s.id != player.current!.song.id && s.id > 6);
+    var ready = false;
+    Artwork.cover(other).then((_) => ready = true);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+    await tester.idle();
+    expect(ready, isFalse);
+    for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await settle(tester);
+    expect(ready, isTrue);
   });
 
   testWidgets('timer dos Ajustes é o do player, e a linha do player obedece às chaves', (tester) async {

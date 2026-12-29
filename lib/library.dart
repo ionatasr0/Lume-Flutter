@@ -22,12 +22,19 @@ class Library {
       .invokeMethod<void>('setFolderOrder', {'path': path, 'mode': mode, 'desc': descending})
       .catchError((Object e) => Diary.note('ERRO ao guardar a ordem da pasta: $e'));
 
-  /// Quatro capas diferentes das primeiras músicas, num quadrado só.
-  static Future<Uint8List?> mosaic(List<Song> songs) => _channel
-      .invokeMethod<Uint8List>('mosaic', {'ids': Int64List.fromList([for (final s in songs.take(24)) s.id])})
-      .catchError((Object _) => null);
+  /// A capa grande em pixels prontos, com as bordas já dissolvidas; nula se a música não tem. Com [width] zero,
+  /// inteira e na proporção dela, até [most]. Com [mix], quatro capas diferentes dessas músicas num quadrado só.
+  static Future<({Uint8List pixels, int width, int height})?> cover(Song song,
+      {List<Song>? mix, String? file, int width = 0, int height = 0, required int most, List<double>? stops, List<int>? alphas, bool sideways = false}) async {
+    final raw = await _channel.invokeMapMethod<String, Object?>('cover', {
+      'id': song.id, 'file': file, 'mix': mix == null ? null : Int64List.fromList([for (final s in mix.take(24)) s.id]), //
+      'width': width, 'height': height, 'most': most, 'sideways': sideways,
+      'stops': stops == null ? null : Float32List.fromList(stops), 'alphas': alphas == null ? null : Int32List.fromList(alphas),
+    }).catchError((Object _) => null);
+    return raw == null ? null : (pixels: raw['pixels']! as Uint8List, width: raw['width']! as int, height: raw['height']! as int);
+  }
 
-  /// A capa em mosaico das listas, pequena. As últimas ficam na memória e todas em disco.
+  /// Quatro capas diferentes das primeiras músicas, num quadrado só, pequeno. As últimas ficam na memória e todas em disco.
   static Future<Uint8List?> smallMosaic(List<Song> songs) {
     final key = mosaicKey(songs);
     final ready = _mosaics.remove(key) ??

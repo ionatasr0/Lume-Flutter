@@ -22,10 +22,12 @@ object ReplayGain {
     /** Fator de volume (0.05..1) para a faixa em [uri]. Chamar fora da thread principal. */
     fun factor(context: Context, uri: Uri, mode: NormalizeMode): Float {
         if (mode == NormalizeMode.Off) return 1f
-        val text = readEdges(context, uri) ?: return 1f
-        val db = gainFromText(text, mode) ?: return 1f
+        val db = decibels(context, uri, mode) ?: return 1f
         return 10f.pow(db.coerceAtMost(0f) / 20f).coerceIn(0.05f, 1f)
     }
+
+    /** O ajuste escrito no arquivo; nulo se ele não tem. */
+    fun decibels(context: Context, uri: Uri, mode: NormalizeMode): Float? = readEdges(context, uri)?.let { gainFromText(it, mode) }
 
     private fun readEdges(context: Context, uri: Uri): String? = runCatching {
         context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->

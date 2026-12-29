@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:collection';
-import 'dart:io';
+import 'dart:developer' show Timeline;
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'dart:ui' show FramePhase, FrameTiming;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'icons.dart';
 import 'library.dart';
@@ -50,7 +53,7 @@ class Artwork {
   static Object get shape => (coverSize, sideways);
 
   /// A capa inteira, nítida até a borda e na proporção dela, para o modo de descanso.
-  static Future<Baked> whole(Song song) => _wholes.get(_key(song), () => _bakeCover(song, Library.art(song, 1024), null, const [0, 1], const [_full, _full]));
+  static Future<Baked> whole(Song song) => _wholes.get(_key(song), () => _bakeCover(song, null));
 
   /// O fundo do player: o de sempre, bem mais desfocado. "tone" é um cinza com o brilho do ponto mais claro.
   static Future<Baked> mood(Song song) => _moods.get(_key(song), () => _bakeMood(song));
@@ -84,7 +87,7 @@ class Artwork {
   }
 
   static Future<Baked> cover(Song song) =>
-      _covers.get((_key(song), shape), () => _bakeCover(song, Library.art(song, 1024), coverSize, sideways ? const [0, 0.07, 0.7, 1] : const [0, 0.85, 1], sideways ? const [_clear, _full, _full, _clear] : const [_full, _full, _clear], sideways: sideways));
+      _covers.get((_key(song), shape), () => _bakeCover(song, coverSize, stops: sideways ? const [0, 0.07, 0.7, 1] : const [0, 0.85, 1], fade: sideways ? const [_clear, _full, _full, _clear] : const [_full, _full, _clear], sideways: sideways));
 
   /// Com [file], a foto escolhida no lugar da capa da música.
   static Future<Baked> backdrop(Song song, {String? file}) => _backdrops.get(file ?? _key(song), () => _bakeBackdrop(song, file));
@@ -97,10 +100,8 @@ class Artwork {
   /// borda fica inteira.
   static Future<Baked> hero(Song song, {List<Song>? mix, String? file, bool soft = true}) {
     final side = min(coverSize.width, 800.0);
-    Future<Baked> make(Future<Uint8List?> art) => _bakeCover(song, art, Size.square(side), const [0, 0.8, 1], [_full, _full, soft ? _clear : _full]);
-    if (file != null) return _heroes.get((file, soft), () => make(File(file).readAsBytes().then<Uint8List?>((b) => b).catchError((Object _) => null)));
-    if (mix == null) return _heroes.get((_key(song), soft), () => make(Library.art(song, 1024)));
-    return _heroes.get((Library.mosaicKey(mix), soft), () => make(Library.mosaic(mix)));
+    final key = file ?? (mix == null ? _key(song) : Library.mosaicKey(mix));
+    return _heroes.get((key, soft), () => _bakeCover(song, Size.square(side), mix: mix, file: file, stops: soft ? const [0, 0.8, 1] : null, fade: soft ? const [_full, _full, _clear] : null));
   }
 
   static const _clear = Color(0x00000000);
@@ -122,37 +123,47 @@ class Artwork {
     _backdrops.clear();
   }
 
-  static Future<Baked> _bakeCover(Song song, Future<Uint8List?> loading, Size? wanted, List<double> stops, List<Color> fade, {bool sideways = false}) async {
-    final bytes = await loading;
-    final art = bytes == null ? null : await _open(bytes);
-    // Sem tamanho pedido, o da própria capa, até a largura da tela.
-    final own = art == null ? const Size.square(1024) : Size(art.width.toDouble(), art.height.toDouble());
-    final size = wanted ?? own * min(1, coverSize.width / own.longestSide);
+  /// Sem [wanted], a capa inteira na proporção dela, até a largura da tela.
+  static Future<Baked> _bakeCover(Song song, Size? wanted, {List<Song>? mix, String? file, List<double>? stops, List<Color>? fade, bool sideways = false}) async {
+    final raw = await Library.cover(song,
+        mix: mix, file: file, width: wanted == null ? 0 : max(1, wanted.width.round()), height: wanted == null ? 0 : max(1, wanted.height.round()), //
+        most: max(1, coverSize.width.round()), stops: stops, alphas: fade == null ? null : [for (final c in fade) (c.a * 255).round()], sideways: sideways);
+    await _Glass.ready;
+    if (raw != null) return (songId: song.id, image: await _upload(raw.pixels, raw.width, raw.height), tone: null);
+    final size = wanted ?? Size.square(min(1024, coverSize.width));
     final image = await _record(size, (canvas) {
       final area = Offset.zero & size;
       canvas.saveLayer(area, Paint());
-      if (art != null) {
-        final from = applyBoxFit(BoxFit.cover, Size(art.width.toDouble(), art.height.toDouble()), size).source;
-        final source = Alignment.center.inscribe(from, Offset.zero & Size(art.width.toDouble(), art.height.toDouble()));
-        canvas.drawImageRect(art, source, area, Paint()..filterQuality = FilterQuality.medium);
-      } else {
-        canvas.drawRect(area, Paint()..shader = spareGradient(song).createShader(area));
-        final side = size.shortestSide * 0.17;
-        canvas.translate((size.width - side) / 2, (size.height - side) / 2);
-        Glyphs.note.paint(canvas, side, Colors.white.withValues(alpha: 0.45));
-        canvas.translate(-(size.width - side) / 2, -(size.height - side) / 2);
-      }
+      canvas.drawRect(area, Paint()..shader = spareGradient(song).createShader(area));
+      final side = size.shortestSide * 0.17;
+      canvas.translate((size.width - side) / 2, (size.height - side) / 2);
+      Glyphs.note.paint(canvas, side, Colors.white.withValues(alpha: 0.45));
+      canvas.translate(-(size.width - side) / 2, -(size.height - side) / 2);
       // As bordas se dissolvem no fundo.
-      canvas.drawRect(
-        area,
-        Paint()
-          ..blendMode = BlendMode.dstIn
-          ..shader = LinearGradient(begin: sideways ? Alignment.centerLeft : Alignment.topCenter, end: sideways ? Alignment.centerRight : Alignment.bottomCenter, stops: stops, colors: fade).createShader(area),
-      );
+      if (fade != null) {
+        canvas.drawRect(
+          area,
+          Paint()
+            ..blendMode = BlendMode.dstIn
+            ..shader = LinearGradient(begin: sideways ? Alignment.centerLeft : Alignment.topCenter, end: sideways ? Alignment.centerRight : Alignment.bottomCenter, stops: stops, colors: fade).createShader(area),
+        );
+      }
       canvas.restore();
     });
-    art?.dispose();
     return (songId: song.id, image: image, tone: null);
+  }
+
+  /// Leva os pixels para a placa de vídeo sem o caminho comum das imagens: ele cria versões menores da imagem
+  /// na própria placa, e em alguns aparelhos isso devolve quadradinhos coloridos.
+  static Future<ui.Image> _upload(Uint8List pixels, int width, int height) {
+    try {
+      return Future.value(ui.decodeImageFromPixelsSync(pixels, width, height, ui.PixelFormat.rgba8888));
+    } catch (_) {
+      // Só existe no desenhista novo do Flutter; Android antigo e testes usam o outro.
+      final done = Completer<ui.Image>();
+      ui.decodeImageFromPixels(pixels, width, height, ui.PixelFormat.rgba8888, done.complete);
+      return done.future;
+    }
   }
 
   static Future<Baked> _bakeBackdrop(Song song, String? file) async {
@@ -184,6 +195,51 @@ class Artwork {
     final image = await picture.toImage(max(1, size.width.round()), max(1, size.height.round()));
     picture.dispose();
     return image;
+  }
+}
+
+/// Com o app escondido o Android tira a tela dele, e a imagem levada à placa de vídeo nessa hora ficaria vazia.
+abstract final class _Glass {
+  static Completer<void>? _hidden;
+  static Timer? _limit;
+  static int _shownAt = 0;
+  static final _life = AppLifecycleListener(onHide: _hide, onShow: _show);
+
+  /// Já dá para levar imagem à placa de vídeo.
+  static Future<void> get ready {
+    if (_life.binding.lifecycleState case AppLifecycleState.hidden || AppLifecycleState.paused || AppLifecycleState.detached) _hide();
+    return _hidden?.future ?? Future.value();
+  }
+
+  static void _hide() {
+    _hidden ??= Completer();
+    _stop();
+  }
+
+  /// A tela só voltou mesmo quando um quadro novo chega a ela; sem notícia dele, espera um pouco e segue.
+  static void _show() {
+    if (_hidden == null) return;
+    _stop();
+    _shownAt = Timeline.now;
+    _limit = Timer(const Duration(milliseconds: 1500), _back);
+    SchedulerBinding.instance.addTimingsCallback(_drawn);
+  }
+
+  static void _drawn(List<FrameTiming> frames) {
+    if (frames.last.timestampInMicroseconds(FramePhase.rasterFinish) > _shownAt) _back();
+  }
+
+  static void _back() {
+    _stop();
+    _hidden?.complete();
+    _hidden = null;
+  }
+
+  static void _stop() {
+    if (_limit == null) return;
+    _limit!.cancel();
+    _limit = null;
+    SchedulerBinding.instance.removeTimingsCallback(_drawn);
   }
 }
 

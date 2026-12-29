@@ -7,6 +7,9 @@ import com.jonatas.lume.data.AlbumRule
 import com.jonatas.lume.data.Backup
 import com.jonatas.lume.data.LibraryRepository
 import com.jonatas.lume.data.LumeSettings
+import com.jonatas.lume.playback.ReplayGain
+import com.jonatas.lume.data.NormalizeMode
+import com.jonatas.lume.data.LibraryState
 import com.jonatas.lume.data.LumeTab
 import com.jonatas.lume.data.PlaybackConfig
 import com.jonatas.lume.data.TabsConfig
@@ -72,7 +75,7 @@ class SettingsBridge(private val activity: Activity, messenger: BinaryMessenger)
             "animations" to LumeSettings.appearance.value.animations,
             "shortSeconds" to library.shortSeconds, "merge" to library.merge.map { it.key }, "folderArt" to library.folderArt,
             "fadeIn" to play.fadeIn, "fadeOut" to play.fadeOut, "timerFinish" to play.timerFinish,
-            "showPhone" to play.showPhone, "showFile" to play.showFile, "system" to play.systemDecoder, "pauseAtZero" to play.pauseAtZero,
+            "showPhone" to play.showPhone, "showFile" to play.showFile, "system" to play.systemDecoder, "pauseAtZero" to play.pauseAtZero, "normalize" to play.normalize.key,
             "lastBackup" to prefs.getLong(LAST_BACKUP, 0L),
         )
     }
@@ -105,6 +108,13 @@ class SettingsBridge(private val activity: Activity, messenger: BinaryMessenger)
                 }
                 result.success(space())
             }
+            // Quanto a normalização mexe nesta música; nulo se o arquivo não diz.
+            "gain" -> scope.launch {
+                result.success(withContext(Dispatchers.IO) {
+                    val track = (LibraryRepository.state.value as? LibraryState.Ready)?.library?.byId?.get(call.argument<Number>("id")!!.toLong())
+                    track?.let { ReplayGain.decibels(activity, it.uri, LumeSettings.playback.value.normalize)?.toDouble() }
+                })
+            }
             "version" -> result.success(activity.packageManager.getPackageInfo(activity.packageName, 0).versionName)
             "github" -> result.success(runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB))) }.isSuccess)
             "backup" -> pick(BACKUP, result, Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
@@ -133,11 +143,12 @@ class SettingsBridge(private val activity: Activity, messenger: BinaryMessenger)
                 folderArt = on("folderArt", it.folderArt),
             )
         }
-        if (listOf("fadeIn", "fadeOut", "timerFinish", "showPhone", "showFile", "system", "pauseAtZero").any(m::containsKey)) LumeSettings.updatePlayback {
+        if (listOf("fadeIn", "fadeOut", "timerFinish", "showPhone", "showFile", "system", "pauseAtZero", "normalize").any(m::containsKey)) LumeSettings.updatePlayback {
             it.copy(
                 fadeIn = n("fadeIn", it.fadeIn).coerceIn(0, PlaybackConfig.MAX_FADE), fadeOut = n("fadeOut", it.fadeOut).coerceIn(0, PlaybackConfig.MAX_FADE),
                 timerFinish = on("timerFinish", it.timerFinish), showPhone = on("showPhone", it.showPhone), showFile = on("showFile", it.showFile),
                 systemDecoder = on("system", it.systemDecoder), pauseAtZero = on("pauseAtZero", it.pauseAtZero),
+                normalize = (m["normalize"] as? String)?.let(NormalizeMode::fromKey) ?: it.normalize,
             )
         }
     }
