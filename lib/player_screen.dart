@@ -343,7 +343,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
             child: Align(alignment: Alignment.bottomLeft, child: Text(error, maxLines: 2, overflow: TextOverflow.ellipsis, style: c.small.copyWith(color: const Color(0xFFFFB4AB)))),
           )
         else
-          LyricsGlimpse(player: widget.player, song: song, feed: _feed, rest: _rest, hidden: _lyrics, onOpen: () => _showLyrics(true)),
+          // Com a letra aberta em pé, o lugar do verso é dela. Deitado ela fica ao lado: nada muda.
+          Align(
+            alignment: Alignment.bottomLeft,
+            heightFactor: _lyrics && !low ? 0 : 1,
+            child: LyricsGlimpse(player: widget.player, song: song, feed: _feed, rest: _rest, hidden: _lyrics, onOpen: () => _showLyrics(true)),
+          ),
         SizedBox(height: low ? 6 : 16),
         AnimatedSwitcher(
           duration: Motion.time(320),

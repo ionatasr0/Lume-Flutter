@@ -186,7 +186,7 @@ class LyricsConfig {
       LyricsConfig(word: m['word']! as bool, glow: m['glow']! as bool, size: m['size']! as int, online: m['online']! as bool, internet: m['internet']! as bool);
 
   static const smallest = 16;
-  static const biggest = 34;
+  static const biggest = 56;
 
   final bool word;
   final bool glow;

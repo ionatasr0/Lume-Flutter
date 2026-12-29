@@ -22,7 +22,7 @@ Os arquivos guardados no aparelho mudaram de nome junto. `LumeApp.kt` renomeia o
 
 ## O que mudou na cópia
 
-- `cpp/lume/decoders/Ac3Core`, `Ac3Decoder` e `ac3_tables.inc` (0.22.0): Dolby Digital e Dolby Digital Plus em M4A, escritos a partir da norma ETSI TS 102 366. Do Atmos toca a base 5.1, misturada em estéreo; a posição dos objetos é ignorada. O acoplamento avançado (E.2.5) usa só as amplitudes, e o encobrimento de pré-ruído (E.2.7) não é feito.
+- `cpp/lume/decoders/Ac3Core`, `Ac3Decoder` e `ac3_tables.inc` (0.22.0): Dolby Digital e Dolby Digital Plus em M4A, escritos a partir da norma ETSI TS 102 366. Do Atmos toca a base 5.1, misturada em estéreo; a posição dos objetos é ignorada. O acoplamento avançado (E.2.5) usa só as amplitudes, e o encobrimento de pré-ruído (E.2.7) não é feito. Na 0.22.0 ficou mudo no celular: `std::polar` com raio negativo dá NaN na biblioteca do Android. Por isso o motor também é testado com o NDK (`test/android.sh`).
 - `engine/`: a taxa média (`kbps`) acompanha o que o motor conta do arquivo.
 - `engine/PcmOut.kt`, `AAudioSink.kt`, `TrackSink.kt` e `cpp/lume/output/`: `underruns()`, a contagem de falhas de som, e `api`, a saída que abriu, para o Diagnóstico.
 - `playback/LumePlayer.kt`

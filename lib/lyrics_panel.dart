@@ -220,7 +220,7 @@ class _Credit extends StatelessWidget {
       );
 }
 
-/// Qual letra usar, escolher um arquivo e ajustar a sincronia.
+/// Qual letra usar, escolher um arquivo, o tamanho do texto e a sincronia.
 class _LyricsMenu extends StatefulWidget {
   const _LyricsMenu({required this.song, required this.answer, required this.canShift, required this.reload, required this.pickFile});
 
@@ -236,6 +236,7 @@ class _LyricsMenu extends StatefulWidget {
 
 class _LyricsMenuState extends State<_LyricsMenu> {
   static const _step = 500;
+  static const _grow = 4;
 
   late int _shift = widget.answer.shift;
   late bool _hasTrack = widget.answer.choice == LyricsChoice.track;
@@ -261,6 +262,11 @@ class _LyricsMenuState extends State<_LyricsMenu> {
     widget.reload();
   }
 
+  void _resize(LyricsConfig cfg, int by) {
+    final size = (cfg.size + by).clamp(LyricsConfig.smallest, LyricsConfig.biggest);
+    if (size != cfg.size) LyricsLink.save(cfg.change(size: size));
+  }
+
   @override
   Widget build(BuildContext context) {
     final answer = widget.answer;
@@ -278,6 +284,18 @@ class _LyricsMenuState extends State<_LyricsMenu> {
           widget.pickFile();
         }),
         if (answer.hasFile) MenuItem('Remover arquivo escolhido', Glyphs.close, () => _run(LyricsLink.clearFile(widget.song.id))),
+        const MenuDivider(),
+        // O menu fica aberto e a letra muda atrás dele.
+        ValueListenableBuilder(
+          valueListenable: LyricsLink.config,
+          builder: (context, cfg, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              MenuLabel('Tamanho do texto · ${cfg.size}${cfg.size == LyricsConfig.biggest ? ', o maior' : cfg.size == LyricsConfig.smallest ? ', o menor' : ''}'),
+              MenuSegments(const ['Menor', 'Maior'], -1, (i) => _resize(cfg, i == 0 ? -_grow : _grow)),
+            ],
+          ),
+        ),
         if (widget.canShift) ...[
           const MenuDivider(),
           MenuLabel('Sincronia · ${shiftLabel(_shift)}'),

@@ -18,15 +18,21 @@ class FadeEdges extends StatelessWidget {
 
   final Widget child;
 
+  /// Menos que um verso: o resto da altura é para ler.
+  static const _edge = 36.0;
+
   @override
   Widget build(BuildContext context) => ShaderMask(
         blendMode: BlendMode.dstIn,
-        shaderCallback: (box) => const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          stops: [0, 0.12, 0.85, 1],
-          colors: [Color(0x00000000), Color(0xFF000000), Color(0xFF000000), Color(0x00000000)],
-        ).createShader(box),
+        shaderCallback: (box) {
+          final edge = min(_edge / box.height, 0.12);
+          return LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: [0, edge, 1 - edge, 1],
+            colors: const [Color(0x00000000), Color(0xFF000000), Color(0xFF000000), Color(0x00000000)],
+          ).createShader(box);
+        },
         child: child,
       );
 }

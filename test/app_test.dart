@@ -21,6 +21,7 @@ import 'package:lume_mini/labs_widgets.dart';
 import 'package:lume_mini/look.dart';
 import 'package:lume_mini/lyrics.dart';
 import 'package:lume_mini/lyrics_glimpse.dart';
+import 'package:lume_mini/lyrics_view.dart';
 import 'package:lume_mini/main.dart';
 import 'package:lume_mini/move_sheet.dart';
 import 'package:lume_mini/player.dart';
@@ -943,6 +944,31 @@ void main() {
     expect(sent.last.method, 'load');
   });
 
+  testWidgets('menu da letra: aumenta o texto sem sair do player, até o limite', (tester) async {
+    answer = _answer(_lyrics());
+    await open(tester);
+    await openLyrics(tester);
+    await tester.tap(find.bySemanticsLabel(RegExp('^Letra: ')));
+    await settle(tester);
+    double size() => tester.widget<KaraokeLine>(find.byType(KaraokeLine).first).style.fontSize!;
+    expect(size(), 24);
+    await tester.tap(find.bySemanticsLabel('Maior'));
+    await settle(tester);
+    expect(sent.lastWhere((c) => c.method == 'set').arguments, {'word': true, 'online': true, 'size': 28});
+    expect(size(), 28);
+    for (var i = 0; i < 9; i++) {
+      await tester.tap(find.bySemanticsLabel('Maior'));
+      await settle(tester);
+    }
+    expect(size(), 56);
+    expect(find.text('Tamanho do texto · 56, o maior'), findsOneWidget);
+    await shot(tester, '65-letra-menu-tamanho');
+    await tester.tapAt(const Offset(20, 700));
+    await settle(tester);
+    await shot(tester, '69-letra-56');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Ajustes: a entrada e as cinco telas, nos dois temas', (tester) async {
     await open(tester);
     await tester.tap(find.bySemanticsLabel('Ajustes'));
@@ -1348,10 +1374,11 @@ void main() {
     LyricsLink.receive({'arrived': 1});
     await settle(tester);
     same(verse: true);
-    // Com a letra aberta o verso pequeno sai, e nada muda de altura.
+    // Com a letra aberta o verso pequeno sai, a letra usa o lugar dele e o nome não pula.
     await tester.tap(find.bySemanticsLabel('Letras'));
     await settle(tester);
-    expect(tester.getRect(find.byType(LyricsGlimpse)), place);
+    expect(tester.getTopLeft(find.text('Marés').hitTestable()), title);
+    expect(tester.getRect(find.byType(SyncedLyrics)).bottom, place.bottom);
     expect(tester.widget<AnimatedOpacity>(find.descendant(of: find.byType(LyricsGlimpse), matching: find.byType(AnimatedOpacity))).opacity, 0);
   });
 

@@ -23,7 +23,7 @@ class LyricsGlimpse extends StatefulWidget {
   final LyricsFeed feed;
   final Animation<double> rest;
 
-  /// Com a letra inteira aberta, o lugar continua e o verso some.
+  /// Com a letra inteira aberta, o verso some.
   final bool hidden;
   final VoidCallback onOpen;
 

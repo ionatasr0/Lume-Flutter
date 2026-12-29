@@ -110,7 +110,8 @@ void Imdct::init(int n, double scale) {
     pre_.resize(h);
     post_.resize(h);
     for (int j = 0; j < h; j++) {
-        pre_[j] = std::polar((float)scale, (float)(-M_PI * (j + 0.25) / m));
+        // O raio de std::polar não pode ser negativo: a biblioteca do Android devolve NaN.
+        pre_[j] = (float)scale * std::polar(1.0f, (float)(-M_PI * (j + 0.25) / m));
         post_[j] = std::polar(1.0f, (float)(-M_PI * j / m));
     }
     z_.resize(h);

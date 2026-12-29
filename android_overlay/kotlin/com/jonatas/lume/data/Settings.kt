@@ -106,7 +106,7 @@ data class LyricsConfig(
     val online: Boolean = true,
 ) {
     companion object {
-        val SIZES = 16..34
+        val SIZES = 16..56
     }
 }
 
