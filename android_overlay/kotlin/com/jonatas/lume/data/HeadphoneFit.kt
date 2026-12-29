@@ -24,7 +24,7 @@ object HeadphoneFit {
     /** Os 48 pontos do banco: de 20 Hz a 20 kHz em passos iguais na escala logarítmica. */
     val pointHz = DoubleArray(POINTS) { 20.0 * 1000.0.pow(it / (POINTS - 1.0)) }
 
-    /** As 32 bandas do EQ Pro (as mesmas de LumeFx.proFreqs). */
+    /** As 32 bandas do equalizador, de 20 Hz a 20 kHz em passos iguais na escala logarítmica. */
     val bandHz = DoubleArray(32) { 20.0 * 1000.0.pow(it / 31.0) }
     private const val Q = 4.3
     private const val RATE = 48000.0
@@ -73,7 +73,7 @@ object HeadphoneFit {
     }
 
     /** Resposta em dB de uma banda do EQ (pico com Q 4,3) numa frequência. */
-    private fun peakDb(centerHz: Double, gainDb: Double, hz: Double): Double {
+    internal fun peakDb(centerHz: Double, gainDb: Double, hz: Double): Double {
         if (abs(gainDb) < 1e-6) return 0.0
         val a = 10.0.pow(gainDb / 40); val w0 = 2 * PI * centerHz / RATE; val al = sin(w0) / (2 * Q); val c = cos(w0)
         val b0 = 1 + al * a; val b1 = -2 * c; val b2 = 1 - al * a

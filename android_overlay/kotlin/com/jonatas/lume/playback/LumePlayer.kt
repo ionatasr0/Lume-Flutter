@@ -399,9 +399,10 @@ object LumePlayer {
         if (play) play()
     }
 
-    fun setSpeed(s: Float) {
-        if (!inited) return
-        out.setSpeed(s)
+    /** [keepPitch]: só o andamento muda; sem ele, o tom vai junto, como numa fita. */
+    fun setSpeed(s: Float, keepPitch: Boolean) {
+        if (!inited || (s == out.currentSpeed && keepPitch == out.keepPitch)) return
+        out.setSpeed(s, keepPitch)
         changed(timeline = false, disc = true)
     }
 

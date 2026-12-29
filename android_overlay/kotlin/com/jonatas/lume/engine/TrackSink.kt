@@ -18,6 +18,7 @@ internal class TrackSink(private val sessionId: Int) : PcmSink {
     private var playing = false
     private var volume = 1f
     private var speed = 1f
+    private var keepPitch = false
 
     // Posição: carimbo de tempo do AudioTrack (suave) ou a cabeça de reprodução como reserva.
     private val stamp = AudioTimestamp()
@@ -119,8 +120,9 @@ internal class TrackSink(private val sessionId: Int) : PcmSink {
     }
 
     @Synchronized
-    override fun setSpeed(s: Float) {
+    override fun setSpeed(s: Float, keepPitch: Boolean) {
         speed = s
+        this.keepPitch = keepPitch
         track?.let { applySpeed(it) }
     }
 
@@ -166,7 +168,7 @@ internal class TrackSink(private val sessionId: Int) : PcmSink {
         val p = PlaybackParams()
             .allowDefaults()
             .setSpeed(speed.coerceIn(0.1f, 8f))
-            .setPitch(speed.coerceIn(0.1f, 8f))
+            .setPitch(if (keepPitch) 1f else speed.coerceIn(0.1f, 8f))
             .setAudioFallbackMode(PlaybackParams.AUDIO_FALLBACK_MODE_FAIL)
         try {
             t.playbackParams = p

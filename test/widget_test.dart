@@ -112,25 +112,56 @@ void main() {
     expect(t.value, lessThan(0.05));
   });
 
-  test('equalizações salvas', () {
-    var l = const EqLibrary().save(' Minha\tEQ 1 ', const [1], pro: false);
-    expect(l.simple.single.name, 'Minha EQ 1');
-    expect(l.suggest(pro: false), 'Minha EQ 2');
-    l = l.save('minha eq 1', const [2], pro: false);
-    expect(l.simple.single.gains, [2]);
-    expect(l.problem('Personalizado', pro: false), contains('nome do app'));
-    expect(l.problem('Minha EQ 1', pro: false), isNull);
-    l = l.save('Outra', const [3], pro: false);
-    expect(l.problem('Outra', pro: false, renaming: 'Minha EQ 1'), contains('Já existe'));
-    expect([for (final e in l.rename('outra', 'Nova', pro: false).simple) e.name], ['minha eq 1', 'Nova']);
-    expect(l.remove('OUTRA', pro: false).simple, hasLength(1));
+  test('presets salvos', () {
+    var l = const <Eq>[].saved(' Meu\tEQ 1 ', const [1]);
+    expect(l.single.name, 'Meu EQ 1');
+    expect(l.suggest(), 'Meu EQ 2');
+    l = l.saved('meu eq 1', const [2]);
+    expect(l.single.gains, [2]);
+    expect(l.problem('Personalizado'), contains('nome do app'));
+    expect(l.problem('Meu EQ 1'), isNull);
+    l = l.saved('Outra', const [3]);
+    expect(l.problem('Outra', renaming: 'Meu EQ 1'), contains('Já existe'));
+    expect([for (final e in l.renamed('outra', 'Nova')) e.name], ['Nova', 'meu eq 1']);
+    expect(l.without('OUTRA'), hasLength(1));
   });
 
   test('bandas e valores do Labs', () {
-    expect([hertz(proHertz.first), hertz(proHertz[16]), hertz(proHertz.last), hertz(1000)], ['20', '707', '20k', '1k']);
-    expect([decibels(0), decibels(2.5), decibels(-3)], ['0', '+2,5', '−3']);
+    expect([hertz(eqHertz.first), hertz(eqHertz[16]), hertz(eqHertz.last), hertz(1000)], ['20', '707', '20k', '1k']);
+    expect([decibels(0), decibels(2.6), decibels(-3), decibels(-0.3)], ['0', '+3', '−3', '0']);
     expect(times(85), '0,85×');
     expect(Phone.parse('Sony|XM|in')!.name, 'Sony|XM');
+  });
+
+  test('o Básico soma na curva e não apaga o ajuste fino', () {
+    // Um dente de serra feito nas 32: o ajuste fino.
+    final fine = [for (var i = 0; i < 32; i++) i.isEven ? 1.0 : -2.0];
+    final now = EqView.basic.put(fine, 17, fine[17] + 5);
+    expect(now[17], fine[17] + 5);
+    // As outras barras do Básico não saem do lugar.
+    for (final p in EqView.basic.points) {
+      if (p != 17) expect(now[p], fine[p]);
+    }
+    // No meio do caminho o dente continua inteiro, só mais alto.
+    expect(now[16] - now[17], greaterThan(2));
+    // Voltar a barra devolve a curva de antes.
+    final back = EqView.basic.put(now, 17, fine[17]);
+    for (var i = 0; i < 32; i++) {
+      expect(back[i], closeTo(fine[i], 1e-9));
+    }
+    // A primeira e a última barra levam junto o que fica além delas.
+    expect(EqView.basic.put(List.filled(32, 0), 5, 6).take(6), everyElement(6));
+    expect(EqView.basic.put(List.filled(32, 0), 29, -40).skip(29), everyElement(-12));
+    // Nas 32, só a barra tocada muda.
+    expect(EqView.all.put(List.filled(32, 0), 9, 3).where((g) => g != 0), hasLength(1));
+  });
+
+  test('nunca mais de 8 barras, e juntas elas cobrem tudo', () {
+    for (final v in EqView.values) {
+      final all = [for (var p = 0; p < v.parts.length; p++) v.bars(p)];
+      expect(all.every((b) => b.length <= 8), isTrue);
+      expect(all.expand((b) => b), v.points);
+    }
   });
 
   test('todos os ícones têm desenho dentro do quadrado', () {

@@ -12,7 +12,6 @@ import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.audiofx.BassBoost
-import android.media.audiofx.Equalizer
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -24,6 +23,7 @@ import com.jonatas.lume_mini.ArtSource
 import com.jonatas.lume_mini.FloatingActivity
 import com.jonatas.lume_mini.MainActivity
 import com.jonatas.lume_mini.R
+import com.jonatas.lume.data.EqCurve
 import com.jonatas.lume.data.LabsConfig
 import com.jonatas.lume.data.NormalizeMode
 import com.jonatas.lume.data.LumeSettings
@@ -57,10 +57,8 @@ import kotlinx.coroutines.withContext
 class PlaybackService : Service() {
     private lateinit var session: MediaSession
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private var systemEffectsUpdate: Job? = null
-    private var appliedEq: Pair<Boolean, List<Float>>? = null
     private var appliedBass: Int? = null
     private var lastSave = 0L
     private var pendingResumeSave: Job? = null
@@ -139,7 +137,6 @@ class PlaybackService : Service() {
         }
 
         val sessionId = LumePlayer.audioSessionId
-        equalizer = runCatching { Equalizer(0, sessionId) }.getOrNull()
         bassBoost = runCatching { BassBoost(0, sessionId) }.getOrNull()
 
         val nm = getSystemService(NotificationManager::class.java)
@@ -252,7 +249,6 @@ class PlaybackService : Service() {
         saveResume(force = true)
         LumePlayer.removeListener(listener)
         scope.cancel()
-        runCatching { equalizer?.release() }
         runCatching { bassBoost?.release() }
         runCatching { session.isActive = false; session.release() }
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
@@ -429,22 +425,25 @@ class PlaybackService : Service() {
         ResumeStore.save(this, items.take(2000).map { it.id }, LumePlayer.index, LumePlayer.positionMs(), LumePlayer.shuffle)
     }
 
-    /** Efeitos do Lume (uma foto inteira por vez para a thread de áudio) e slowed. */
+    /** Equalizador, fone e efeitos do Lume (uma foto inteira por vez para a thread de áudio) e a velocidade. */
     private fun applyFx(cfg: LabsConfig) {
+        if (cfg.eqEnabled != bandsFor?.eqEnabled || cfg.curve != bandsFor?.curve || cfg.hpGains != bandsFor?.hpGains) {
+            val eq = if (cfg.eqEnabled) EqCurve.bands(cfg.curve) else FloatArray(EqCurve.SIZE)
+            bands = FloatArray(EqCurve.SIZE) { eq[it] + cfg.hpGains[it] }
+            bandsFor = cfg
+        }
         LumeFx.settings = FxSettings(
             reverb = cfg.reverb / 100f,
             reverbSize = cfg.reverbSize / 100f,
             reverbDamp = cfg.reverbDamp / 100f,
             reverbPreDelayMs = cfg.reverbPreDelay.toFloat(),
-            surround = cfg.surround,
-            surroundSpeed = cfg.surroundSpeed / 100f,
-            surroundDepth = cfg.surroundDepth / 100f,
-            funMode = cfg.funMode,
-            proEq = cfg.proEq,
-            proGains = cfg.proGains.toFloatArray(),
+            wide = cfg.wide / 100f,
+            spin = cfg.spin,
+            spinSpeed = cfg.spinSpeed / 100f,
+            spinDepth = cfg.spinDepth / 100f,
+            bands = bands,
             crossfeed = cfg.crossfeed,
             night = cfg.night,
-            vintage = cfg.vintage,
             width = cfg.width / 100f,
             karaoke = cfg.karaoke,
             reverbType = cfg.reverbType,
@@ -457,16 +456,14 @@ class PlaybackService : Service() {
             toneBass = cfg.toneBass.toFloat(),
             toneTreble = cfg.toneTreble.toFloat(),
         )
-        // Nightcore manda na velocidade; senão vale o slowed.
-        val speed = when {
-            cfg.funMode == LumeFx.FUN_NIGHTCORE -> 1.25f
-            cfg.slowed -> (cfg.slowSpeed / 100f).coerceIn(0.5f, 1f)
-            else -> 1f
-        }
-        if (LumePlayer.speed != speed) LumePlayer.setSpeed(speed)
+        LumePlayer.setSpeed((cfg.speed / 100f).coerceIn(0.5f, 2f), cfg.keepPitch)
     }
 
-    /** Com o bit perfect ativo nada mexe no sinal: EQ, graves, efeitos, slowed e fade ficam de fora. */
+    // A conta da curva só é refeita quando ela muda, não a cada passo dos outros ajustes.
+    private var bandsFor: LabsConfig? = null
+    private var bands = FloatArray(EqCurve.SIZE)
+
+    /** Com o bit perfect ativo nada mexe no sinal: equalizador, fone, efeitos, velocidade e fade ficam de fora. */
     private fun effectiveLabs(cfg: LabsConfig): LabsConfig =
         if (OutputRoute.bitPerfectActive.value) LabsConfig(eqEnabled = false) else cfg
 
@@ -478,9 +475,8 @@ class PlaybackService : Service() {
     }
 
     private fun scheduleSystemEffects(cfg: LabsConfig) {
-        val eq = (cfg.eqEnabled && !cfg.proEq) to cfg.gains
         val bass = if (cfg.eqEnabled) cfg.bass.coerceIn(0, 1000) else 0
-        if ((equalizer == null || eq == appliedEq) && (bassBoost == null || bass == appliedBass)) return
+        if (bassBoost == null || bass == appliedBass) return
         if (systemEffectsUpdate?.isActive == true) return
         systemEffectsUpdate = scope.launch {
             delay(40)
@@ -489,22 +485,6 @@ class PlaybackService : Service() {
     }
 
     private fun applySystemEffects(cfg: LabsConfig) {
-        val eqConfig = (cfg.eqEnabled && !cfg.proEq) to cfg.gains
-        if (eqConfig != appliedEq) equalizer?.let { eq ->
-            runCatching {
-                if (!eqConfig.first) eq.setEnabled(false)
-                if (appliedEq?.second != cfg.gains) {
-                    val range = eq.bandLevelRange
-                    for (band in 0 until eq.numberOfBands.toInt()) {
-                        val hz = eq.getCenterFreq(band.toShort()) / 1000f
-                        val mb = (cfg.gainAt(hz) * 100).toInt().coerceIn(range[0].toInt(), range[1].toInt())
-                        eq.setBandLevel(band.toShort(), mb.toShort())
-                    }
-                }
-                if (eqConfig.first) eq.setEnabled(true)
-                appliedEq = eqConfig
-            }
-        }
         val strength = if (cfg.eqEnabled) cfg.bass.coerceIn(0, 1000) else 0
         if (strength != appliedBass) bassBoost?.let { bb ->
             runCatching {

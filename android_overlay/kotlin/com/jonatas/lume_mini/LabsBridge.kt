@@ -2,19 +2,16 @@ package com.jonatas.lume_mini
 
 import android.content.Context
 import android.os.Build
+import com.jonatas.lume.data.EqCurve
 import com.jonatas.lume.data.EqPresets
 import com.jonatas.lume.data.HeadphoneDb
-import com.jonatas.lume.data.HeadphoneFit
 import com.jonatas.lume.data.LabsConfig
 import com.jonatas.lume.data.LumeSettings
 import com.jonatas.lume.data.SavedEq
-import com.jonatas.lume.engine.LumeFx
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
-import kotlin.math.ln
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,20 +33,15 @@ class LabsBridge(private val context: Context, messenger: BinaryMessenger) {
         states.setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
                 watching?.cancel()
-                // O que não muda vai uma vez só: os estilos, nas 10 e nas 32 bandas.
-                sink.success(
-                    mapOf(
-                        "sdk" to Build.VERSION.SDK_INT,
-                        "presets" to EqPresets.all.map { (name, gains) -> mapOf("name" to name, "gains" to numbers(gains), "pro" to numbers(proGainsFor(name, gains))) },
-                    ),
-                )
+                // O que não muda vai uma vez só.
+                sink.success(mapOf("sdk" to Build.VERSION.SDK_INT, "presets" to EqPresets.all.map { (name, curve) -> mapOf("name" to name, "gains" to numbers(curve)) }))
                 watching = scope.launch {
                     launch {
                         combine(LumeSettings.labs, LumeSettings.playback) { _, _ -> now() }
                             .collect { sink.success(mapOf("labs" to it)) }
                     }
                     launch {
-                        LumeSettings.eqLibrary.collect { sink.success(mapOf("saved" to mapOf("simple" to pack(it.simple), "pro" to pack(it.pro)))) }
+                        LumeSettings.myEqs.collect { sink.success(mapOf("saved" to pack(it))) }
                     }
                 }
             }
@@ -66,19 +58,18 @@ class LabsBridge(private val context: Context, messenger: BinaryMessenger) {
         scope.cancel()
     }
 
+    @Suppress("UNCHECKED_CAST")
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "set" -> {
-                @Suppress("UNCHECKED_CAST")
                 val changes = call.arguments as Map<String, Any?>
                 LumeSettings.updateLabs { merge(it, changes) }
                 (changes["bitPerfect"] as? Boolean)?.let { on -> LumeSettings.updatePlayback { it.copy(bitPerfect = on) } }
                 result.success(now())
             }
-            "library" -> {
-                val simple = saved(call.argument("simple"), 10)
-                val pro = saved(call.argument("pro"), LumeFx.PRO_BANDS)
-                LumeSettings.updateEqLibrary { it.copy(simple = simple, pro = pro) }
+            "saved" -> {
+                val items = (call.arguments as List<Map<String, Any?>>).map { SavedEq(it["name"] as String, floats(it["gains"])!!) }
+                LumeSettings.setMyEqs(items.filter { it.gains.size == EqCurve.SIZE })
                 result.success(null)
             }
             "phones" -> scope.launch {
@@ -88,26 +79,19 @@ class LabsBridge(private val context: Context, messenger: BinaryMessenger) {
                 val typical = if (query.isBlank()) all.filter { it.typical } else emptyList()
                 result.success((typical + found).map { mapOf("name" to it.name, "type" to it.type, "source" to it.source) })
             }
-            // As contas do perfil do fone: o resultado vai para as 32 bandas do Modo Pro.
+            // Sem "mine", o perfil sai.
             "phone" -> scope.launch {
-                val all = HeadphoneDb.load(context)
-                val mine = call.argument<String>("mine")!!
+                val mine = call.argument<String>("mine").orEmpty()
                 val target = call.argument<String>("target").orEmpty()
-                val amount = call.argument<Int>("amount")!!
+                val all = HeadphoneDb.load(context)
                 val entry = HeadphoneDb.find(all, mine)
                 if (entry != null) {
-                    val gains = HeadphoneDb.gains(entry, HeadphoneDb.find(all, target), amount)
-                    LumeSettings.updateLabs {
-                        it.copy(hpMine = mine, hpTarget = target, hpAmount = amount, proEq = true, proGains = gains, proPreset = "", hpNeutral = LabsConfig.HP_NEUTRAL_JM1)
-                    }
+                    val gains = HeadphoneDb.gains(entry, HeadphoneDb.find(all, target), 100)
+                    LumeSettings.updateLabs { it.copy(hpMine = mine, hpTarget = target, hpAmount = 100, hpGains = gains) }
+                } else if (mine.isEmpty()) {
+                    LumeSettings.updateLabs { it.copy(hpMine = "", hpTarget = "", hpGains = EqCurve.flat) }
                 }
-                result.success(entry != null)
-            }
-            "copyToPro" -> {
-                LumeSettings.updateLabs { c ->
-                    c.copy(proGains = LumeFx.proFreqs.map { hz -> c.gainAt(hz.toFloat()).coerceIn(-EqPresets.MAX_DB, EqPresets.MAX_DB) }, proPreset = "")
-                }
-                result.success(null)
+                result.success(entry != null || mine.isEmpty())
             }
             else -> result.notImplemented()
         }
@@ -125,20 +109,15 @@ class LabsBridge(private val context: Context, messenger: BinaryMessenger) {
 
     private fun pack(items: List<SavedEq>) = items.map { mapOf("name" to it.name, "gains" to numbers(it.gains)) }
 
-    private fun saved(items: List<Map<String, Any?>>?, bands: Int): List<SavedEq> =
-        items.orEmpty().map { SavedEq(it["name"] as String, floats(it["gains"])!!) }.filter { it.gains.size == bands }
-
     private fun pack(c: LabsConfig): Map<String, Any?> = mapOf(
-        "eqEnabled" to c.eqEnabled, "preset" to c.preset, "gains" to numbers(c.gains), "bass" to c.bass,
-        "skipSilence" to c.skipSilence,
-        "slowed" to c.slowed, "slowSpeed" to c.slowSpeed, "reverb" to c.reverb, "surround" to c.surround, "funMode" to c.funMode,
-        "proEq" to c.proEq, "proGains" to numbers(c.proGains), "proPreset" to c.proPreset,
+        "eqEnabled" to c.eqEnabled, "eqLocked" to c.eqLocked, "preset" to c.preset, "curve" to numbers(c.curve), "bass" to c.bass,
+        "skipSilence" to c.skipSilence, "speed" to c.speed, "keepPitch" to c.keepPitch, "reverb" to c.reverb, "wide" to c.wide, "spin" to c.spin,
         "reverbSize" to c.reverbSize, "reverbDamp" to c.reverbDamp, "reverbPreDelay" to c.reverbPreDelay, "reverbType" to c.reverbType,
-        "surroundSpeed" to c.surroundSpeed, "surroundDepth" to c.surroundDepth, "crossfeed" to c.crossfeed,
-        "night" to c.night, "vintage" to c.vintage, "width" to c.width, "karaoke" to c.karaoke,
+        "spinSpeed" to c.spinSpeed, "spinDepth" to c.spinDepth, "crossfeed" to c.crossfeed,
+        "night" to c.night, "width" to c.width, "karaoke" to c.karaoke,
         "echo" to c.echo, "echoTime" to c.echoTime, "echoFeedback" to c.echoFeedback,
         "chorus" to c.chorus, "exciter" to c.exciter, "deEsser" to c.deEsser, "toneBass" to c.toneBass, "toneTreble" to c.toneTreble,
-        "hpMine" to c.hpMine, "hpTarget" to c.hpTarget, "hpAmount" to c.hpAmount, "hpNeutral" to c.hpNeutral,
+        "hpMine" to c.hpMine, "hpTarget" to c.hpTarget, "hpAmount" to c.hpAmount,
     )
 
     /** Só o que veio muda; o resto fica como está. */
@@ -146,37 +125,17 @@ class LabsBridge(private val context: Context, messenger: BinaryMessenger) {
         fun n(key: String, now: Int) = (m[key] as? Number)?.toInt() ?: now
         fun on(key: String, now: Boolean) = m[key] as? Boolean ?: now
         fun text(key: String, now: String) = m[key] as? String ?: now
-        fun gains(key: String, now: List<Float>) = floats(m[key])?.takeIf { it.size == now.size } ?: now
         return c.copy(
-            eqEnabled = on("eqEnabled", c.eqEnabled), preset = text("preset", c.preset), gains = gains("gains", c.gains), bass = n("bass", c.bass),
-            skipSilence = on("skipSilence", c.skipSilence),
-            slowed = on("slowed", c.slowed), slowSpeed = n("slowSpeed", c.slowSpeed), reverb = n("reverb", c.reverb), surround = on("surround", c.surround),
-            funMode = n("funMode", c.funMode), proEq = on("proEq", c.proEq), proGains = gains("proGains", c.proGains), proPreset = text("proPreset", c.proPreset),
+            eqEnabled = on("eqEnabled", c.eqEnabled), eqLocked = on("eqLocked", c.eqLocked), preset = text("preset", c.preset),
+            curve = floats(m["curve"])?.takeIf { it.size == EqCurve.SIZE } ?: c.curve, bass = n("bass", c.bass),
+            skipSilence = on("skipSilence", c.skipSilence), speed = n("speed", c.speed).coerceIn(50, 200), keepPitch = on("keepPitch", c.keepPitch),
+            reverb = n("reverb", c.reverb), wide = n("wide", c.wide), spin = on("spin", c.spin),
             reverbSize = n("reverbSize", c.reverbSize), reverbDamp = n("reverbDamp", c.reverbDamp), reverbPreDelay = n("reverbPreDelay", c.reverbPreDelay),
-            reverbType = n("reverbType", c.reverbType), surroundSpeed = n("surroundSpeed", c.surroundSpeed), surroundDepth = n("surroundDepth", c.surroundDepth),
-            crossfeed = n("crossfeed", c.crossfeed), night = n("night", c.night), vintage = n("vintage", c.vintage), width = n("width", c.width),
+            reverbType = n("reverbType", c.reverbType), spinSpeed = n("spinSpeed", c.spinSpeed), spinDepth = n("spinDepth", c.spinDepth),
+            crossfeed = n("crossfeed", c.crossfeed), night = n("night", c.night), width = n("width", c.width),
             karaoke = on("karaoke", c.karaoke), echo = n("echo", c.echo), echoTime = n("echoTime", c.echoTime), echoFeedback = n("echoFeedback", c.echoFeedback),
             chorus = n("chorus", c.chorus), exciter = n("exciter", c.exciter), deEsser = n("deEsser", c.deEsser),
             toneBass = n("toneBass", c.toneBass), toneTreble = n("toneTreble", c.toneTreble),
-            hpMine = text("hpMine", c.hpMine), hpTarget = text("hpTarget", c.hpTarget), hpAmount = n("hpAmount", c.hpAmount),
         )
-    }
-
-    /** Os estilos de 10 bandas levados para as 32 do Pro: a mesma conta do ProEqExpanded do Lume. */
-    private fun proGainsFor(name: String, ten: List<Float>): List<Float> = LumeFx.proFreqs.map { hz ->
-        val refs = EqPresets.frequencies
-        val f = hz.toFloat()
-        val v = when {
-            // A JM-1 vem da curva inteira: nas 32 bandas fica mais fiel que a interpolada das 10.
-            name == "JM-1" -> HeadphoneFit.at(HeadphoneFit.JM1_FROM_HARMAN, hz)
-            f <= refs.first() -> ten.first()
-            f >= refs.last() -> ten.last()
-            else -> {
-                val i = refs.indexOfLast { it <= f }
-                val t = (ln(f) - ln(refs[i])) / (ln(refs[i + 1]) - ln(refs[i]))
-                ten[i] + (ten[i + 1] - ten[i]) * t
-            }
-        }
-        ((v * 10f).roundToInt() / 10f).coerceIn(-EqPresets.MAX_DB, EqPresets.MAX_DB)
     }
 }

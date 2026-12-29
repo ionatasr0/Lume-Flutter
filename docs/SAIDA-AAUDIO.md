@@ -6,9 +6,9 @@ O Lume toca por AAudio, em C++ (`android_overlay/cpp/lume/output/`). Os decodifi
 
 Lume decodifica → efeitos do Labs (`FxProcessor.kt`) → `PcmOut.kt` → `AAudioSink.kt` → anel de ~400 ms em C++ (`PlaybackCore.h`) → callback do AAudio.
 
-- **Velocidade** (slowed, nightcore): o AAudio não tem o `PlaybackParams` do AudioTrack. O `PlaybackCore` reamostra o som; velocidade e tom mudam juntos, como antes.
+- **Velocidade** (slowed, nightcore): o AAudio não tem o `PlaybackParams` do AudioTrack. O `PlaybackCore` reamostra o som; velocidade e tom mudam juntos. Com **Manter o tom**, ele emenda pedaços de 60 ms do som original, sem reamostrar.
 - **Volume** (normalização, fades, timer, abaixar para notificações): o AAudio não tem volume próprio. É aplicado no callback, com rampa. Fica ~0,1 s atrás do comando, porque o que já está no buffer do sistema não muda mais.
-- **Equalizador e grave do sistema**: seguem presos à sessão de áudio, com `AAudioStreamBuilder_setSessionId`.
+- **Reforço de graves do sistema**: segue preso à sessão de áudio, com `AAudioStreamBuilder_setSessionId`.
 - **Posição** (letras, barra, troca de faixa): vem do carimbo de tempo do AAudio, traduzido para o quadro da música. Vale com velocidade alterada e quando falta áudio no meio.
 - **Troca de fone**: o AAudio derruba o fluxo quando a saída muda. O app abre outro e volta ao ponto que estava soando.
 - **Seek**: fecha o fluxo e abre outro.
@@ -24,7 +24,7 @@ Funciona com AAudio, mas só no caminho "legacy". A documentação oficial não 
 Dois cuidados do app:
 
 - O mixer novo só vale com certeza para um fluxo aberto depois do pedido. Por isso a saída reabre a cada pedido aceito.
-- O Android recusa um fluxo bit perfect na mesma sessão de um efeito por software. Por isso, nesse modo, a saída abre sem a sessão do equalizador.
+- O Android recusa um fluxo bit perfect na mesma sessão de um efeito por software. Por isso, nesse modo, a saída abre sem a sessão do reforço de graves.
 
 O selo continua dizendo que o Android aceitou o pedido. Isso não prova o que chega ao DAC: falta conferir com um DAC USB. O bit perfect também depende do fabricante do celular, que pode não oferecê-lo.
 
@@ -33,7 +33,7 @@ O selo continua dizendo que o Android aceitou o pedido. Isso não prova o que ch
 | Android | O que acontece |
 |---|---|
 | Antes do 8.0 | O app não instala (`minSdk = 26`). Já era assim. |
-| 8.0 e 8.1 | Continua no AudioTrack (`TrackSink.kt`). O AAudio existe, mas só aceita a sessão de áudio a partir do 9, e sem ela o equalizador e o grave do sistema não funcionariam. |
+| 8.0 e 8.1 | Continua no AudioTrack (`TrackSink.kt`). O AAudio existe, mas só aceita a sessão de áudio a partir do 9, e sem ela o reforço de graves do sistema não funcionaria. |
 | 9 em diante | AAudio. |
 | 14 em diante | AAudio, com bit perfect se o celular e o DAC USB oferecerem. |
 

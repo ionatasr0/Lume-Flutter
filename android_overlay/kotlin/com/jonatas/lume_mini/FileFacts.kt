@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.Build
+import com.jonatas.lume.data.EqCurve
 import com.jonatas.lume.data.LabsConfig
 import com.jonatas.lume.data.LumeSettings
 import com.jonatas.lume.data.PlaybackConfig
@@ -92,21 +93,19 @@ object FileFacts {
     /** O que muda o som agora, na ordem do Lume. Com bit perfect, nada vale. */
     private fun adjustments(c: LabsConfig, play: PlaybackConfig, gain: Float, bitPerfect: Boolean): List<String> = buildList {
         if (bitPerfect) return@buildList
-        if (c.proEq) add(if (c.hpMine.isNotBlank()) "Perfil do fone (32 bandas)" else "Equalizador de 32 bandas")
-        else if (c.eqEnabled && c.gains.any { it != 0f }) add("Equalizador (${c.preset})")
-        if (c.eqEnabled && c.bass > 0) add("Graves reforçados")
-        if (c.toneBass != 0 || c.toneTreble != 0) add("Tom")
-        // Nightcore manda na velocidade; senão vale o slowed.
-        if (c.funMode == 1) add("Nightcore, 1,25×")
-        else if (c.slowed && c.slowSpeed < 100) add("Slowed, ${"%.2f".format(c.slowSpeed.coerceAtLeast(50) / 100f).replace('.', ',')}×")
-        when (c.funMode) { 2 -> add("Festa ao lado"); 3 -> add("Imersivo") }
+        if (c.eqEnabled && !EqCurve.isFlat(c.curve)) add("Equalizador (${c.preset})")
+        if (c.eqEnabled && c.bass > 0) add("Reforço de graves")
+        if (!EqCurve.isFlat(c.hpGains)) add("Perfil do fone")
+        if (c.toneBass != 0) add("Grave")
+        if (c.toneTreble != 0) add("Agudo")
+        if (c.speed != 100) add("Velocidade ${"%.2f".format(c.speed / 100f).replace('.', ',')}×")
         if (c.reverb > 0) add("Reverb")
         if (c.echo > 0) add("Eco")
-        if (c.surround) add("Surround 8D")
+        if (c.wide > 0) add("Surround")
+        if (c.spin) add("Surround giratório 8D")
         if (c.chorus > 0) add("Chorus")
         if (c.exciter > 0) add("Brilho")
         if (c.deEsser > 0) add("Menos \"S\"")
-        when (c.vintage) { 1 -> add("Vinil"); 2 -> add("Fita cassete"); 3 -> add("Rádio AM") }
         if (c.crossfeed > 0) add("Crossfeed")
         if (c.width != 100) add(if (c.width == 0) "Mono" else "Largura do som")
         if (c.karaoke) add("Karaokê")

@@ -59,6 +59,54 @@ int main() {
         assert(err < 1e-3);
         for (int o : {0, 1000, 47999}) assert(std::fabs(c.sourceAt(o) - o * speed) < .1);
     }
+    for (double speed : {0.5, 0.85, 1.25, 2.0}) { // Mantendo o tom: a nota é a mesma, o andamento muda, sem estalo.
+        for (double hz : {110.0, 1000.0, 3520.0}) {
+            auto in = sine(200000, hz);
+            PlaybackCore c(RATE, true, AHEAD, HISTORY);
+            c.setSpeed(speed, true);
+            const int n = 72000;
+            auto out = play(c, in, n, 512);
+            int turns = 0;
+            double jump = 0, top = 0, low = 1;
+            const int cycle = int(RATE / hz) + 1;
+            for (int i = 4800; i < n; i++) {
+                turns += out[(i - 1) * 2] < 0 && out[i * 2] >= 0;
+                jump = std::max(jump, double(std::fabs(out[i * 2] - out[(i - 1) * 2])));
+                if (i % cycle == 0) {
+                    double peak = 0;
+                    for (int k = 0; k < cycle; k++) peak = std::max(peak, double(std::fabs(out[(i - k) * 2])));
+                    top = std::max(top, peak); low = std::min(low, peak);
+                }
+            }
+            const double heard = turns * double(RATE) / (n - 4800);
+            assert(std::fabs(heard - hz) < hz * .01 + 1);
+            assert(jump < 1.3 * M_PI * hz / RATE + 1e-3);
+            assert(top < .51 && low > .40);
+            for (int o : {0, 1000, 71999}) assert(std::fabs(c.sourceAt(o) - o * speed) < .1);
+        }
+    }
+    { // Ligar, desligar e trocar com a música tocando: sem estalo e sem a posição pular.
+        auto in = sine(300000, 440);
+        PlaybackCore c(RATE, true, AHEAD, HISTORY);
+        std::vector<float> out, block(2 * 480);
+        const std::pair<double, bool> steps[] = {{1, false}, {1.5, true}, {1.5, false}, {.7, true}, {1, true}, {2, true}, {1, false}};
+        for (int i = 0; i < 210; i++) {
+            c.setSpeed(steps[i / 30].first, steps[i / 30].second);
+            feed(c, in); c.render(block.data(), 480);
+            out.insert(out.end(), block.begin(), block.end());
+        }
+        for (size_t i = 2; i < out.size(); i += 2) assert(std::fabs(out[i] - out[i - 2]) < 1.8 * M_PI * 440 / RATE);
+        // Ao desligar em 2×, volta ao que soava: no máximo um pedaço (60 ms) mais a folga do encaixe (12 ms).
+        for (int o = 1; o < 210 * 480; o++) assert(std::fabs(c.sourceAt(o) - c.sourceAt(o - 1)) < RATE * .073);
+    }
+    for (int rate : {8000, 11025, 44100, 192000}) { // 16 bits em qualquer taxa, até o fim, com silêncio depois.
+        auto a = noise16(rate);
+        PlaybackCore c(rate, false, rate * 4 / 10, rate * 3 / 2);
+        c.setSpeed(1.5, true);
+        auto out = play(c, a, rate, 333);
+        assert(out[2 * size_t(rate) - 1] == 0 && c.sourceAt(rate - 1) == rate && c.pending() == 0);
+        assert(c.starved() == 0);
+    }
     { // Fim da música: silêncio depois, e a posição para exatamente no total escrito.
         for (double speed : {1.0, 1.25, 0.77}) {
             auto a = noise16(5000);

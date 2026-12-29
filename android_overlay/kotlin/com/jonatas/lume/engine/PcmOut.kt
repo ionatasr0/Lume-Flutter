@@ -25,14 +25,15 @@ internal interface PcmSink {
     /** Quem está tocando: "AAudio" ou "AudioTrack"; nulo sem saída aberta. */
     val api: String?
     fun setVolume(v: Float)
-    fun setSpeed(s: Float)
+    /** [keepPitch]: muda só o andamento, não o tom. */
+    fun setSpeed(s: Float, keepPitch: Boolean)
     fun setBitPerfect(on: Boolean)
 }
 
 /**
  * A saída de áudio do Lume, vista pelo LumePlayer. Quem toca é o AAudio, em C++ ([AAudioSink]).
  * Só o Android 8.0 e o 8.1 ficam no AudioTrack ([TrackSink]): lá o AAudio não aceita a sessão de
- * áudio, e sem ela o equalizador e o grave do sistema não pegariam na música.
+ * áudio, e sem ela o reforço de graves do sistema não pegaria na música.
  *
  * Não decide fila, transição nem fim de faixa: quem decide é o LumePlayer, olhando quantos
  * quadros já saíram ([playedFrames]).
@@ -174,11 +175,14 @@ internal class PcmOut(sessionId: Int) {
 
     fun setVolume(v: Float) = sink.setVolume(v)
 
-    fun setSpeed(s: Float) {
+    fun setSpeed(s: Float, keepPitch: Boolean) {
         speed = s
-        sink.setSpeed(s)
+        this.keepPitch = keepPitch
+        sink.setSpeed(s, keepPitch)
     }
 
+    var keepPitch = false
+        private set
     val currentSpeed: Float get() = speed
 
     /** O Android aceitou (ou soltou) o bit perfect: a saída precisa abrir de novo para entrar nele. */

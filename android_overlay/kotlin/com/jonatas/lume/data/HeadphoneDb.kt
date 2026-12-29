@@ -57,7 +57,7 @@ object HeadphoneDb {
     private fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
 
-    /** Os 32 ganhos do EQ Pro para o par escolhido; roda fora da thread da tela. */
+    /** Os ganhos das 32 bandas para o par escolhido; roda fora da thread da tela. */
     suspend fun gains(mine: Entry, target: Entry?, amountPercent: Int): List<Float> = withContext(Dispatchers.Default) {
         val c = HeadphoneFit.curve(mine.curve, target?.curve, amountPercent.coerceIn(0, 100) / 100f)
         HeadphoneFit.fit(c).toList()

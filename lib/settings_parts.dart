@@ -67,7 +67,7 @@ class SettingsGroup extends StatelessWidget {
 
 /// Nome e explicação, com algo à direita.
 class SettingsRow extends StatelessWidget {
-  const SettingsRow(this.title, this.about, {super.key, this.glyph, this.trailing, this.onTap, this.label});
+  const SettingsRow(this.title, this.about, {super.key, this.glyph, this.trailing, this.onTap, this.label, this.beta = false});
 
   final String title;
   final String about;
@@ -75,6 +75,7 @@ class SettingsRow extends StatelessWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
   final String? label;
+  final bool beta;
 
   @override
   Widget build(BuildContext context) {
@@ -89,7 +90,7 @@ class SettingsRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 2,
-              children: [Text(title, style: c.body), if (about.isNotEmpty) Text(about, style: c.small)],
+              children: [beta ? _Beta(title) : Text(title, style: c.body), if (about.isNotEmpty) Text(about, style: c.small)],
             ),
           ),
           if (trailing != null) ...[const SizedBox(width: 12), trailing!],
@@ -97,6 +98,30 @@ class SettingsRow extends StatelessWidget {
       ),
     );
     return onTap == null ? row : Tap(onTap: onTap, label: label, radius: Corner.card, child: row);
+  }
+}
+
+/// O nome com o selo BETA do lado; com letra grande, ele desce de linha.
+class _Beta extends StatelessWidget {
+  const _Beta(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(title, style: c.body),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+          decoration: BoxDecoration(border: Border.all(color: c.accentOnBg), borderRadius: const BorderRadius.all(Radius.circular(7))),
+          child: Text('BETA', style: c.button.weight(600).copyWith(fontSize: 11, color: c.accentOnBg)),
+        ),
+      ],
+    );
   }
 }
 
@@ -116,16 +141,17 @@ class LinkRow extends StatelessWidget {
 
 /// Nome, explicação e uma chave. A linha inteira responde ao toque.
 class SwitchRow extends StatelessWidget {
-  const SwitchRow(this.title, this.about, this.on, this.onChange, {super.key, this.glyph});
+  const SwitchRow(this.title, this.about, this.on, this.onChange, {super.key, this.glyph, this.beta = false});
 
   final String title;
   final String about;
   final bool on;
   final ValueChanged<bool> onChange;
   final Glyph? glyph;
+  final bool beta;
 
   @override
-  Widget build(BuildContext context) => MergeSemantics(child: SettingsRow(title, about, glyph: glyph, onTap: () => onChange(!on), trailing: LabSwitch(on, onChange)));
+  Widget build(BuildContext context) => MergeSemantics(child: SettingsRow(title, about, glyph: glyph, beta: beta, onTap: () => onChange(!on), trailing: LabSwitch(on, onChange)));
 }
 
 /// Uma opção de uma lista em que só vale uma por vez.

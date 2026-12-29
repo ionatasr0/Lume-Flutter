@@ -26,7 +26,7 @@ extern "C" JNIEXPORT jint JNICALL API(write)(JNIEnv* env, jobject, jlong id, jby
 extern "C" JNIEXPORT jlong JNICALL API(played)(JNIEnv*, jobject, jlong id) { return jlong(get(id)->played()); }
 extern "C" JNIEXPORT jint JNICALL API(underruns)(JNIEnv*, jobject, jlong id) { return get(id)->underruns(); }
 extern "C" JNIEXPORT void JNICALL API(setVolume)(JNIEnv*, jobject, jlong id, jfloat v) { get(id)->core().setVolume(v); }
-extern "C" JNIEXPORT void JNICALL API(setSpeed)(JNIEnv*, jobject, jlong id, jfloat v) {
-    try { get(id)->core().setSpeed(v); } catch (...) {}
+extern "C" JNIEXPORT void JNICALL API(setSpeed)(JNIEnv*, jobject, jlong id, jfloat v, jboolean keepPitch) {
+    try { get(id)->core().setSpeed(v, keepPitch); } catch (...) {}
 }
 extern "C" JNIEXPORT void JNICALL API(setExact)(JNIEnv*, jobject, jlong id, jboolean on) { get(id)->setExact(on); }

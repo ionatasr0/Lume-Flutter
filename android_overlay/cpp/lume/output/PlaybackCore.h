@@ -1,7 +1,7 @@
 // Lume — o miolo da saída de áudio, sem nada de Android (testado no host em test/OutputTest.cpp).
 //
 // Um lado escreve PCM estéreo (16 bits ou float), o outro (o callback do AAudio) pede quadros.
-// No meio: velocidade (muda junto o tom, como fita), volume com rampa e o mapa que diz qual quadro
+// No meio: velocidade (o tom muda junto, como fita, ou fica no lugar), volume com rampa e o mapa que diz qual quadro
 // da música corresponde a cada quadro entregue à saída. Com velocidade 1 e volume 1 os bytes saem
 // iguais aos que entraram: é disso que o bit perfect depende.
 #pragma once
@@ -23,7 +23,8 @@ public:
     // entregue, para repetir o trecho que se perde quando a saída cai (fone trocado, por exemplo).
     PlaybackCore(int rate, bool wide, int aheadFrames, int historyFrames)
         : rate_(rate), wide_(wide), frameBytes_(wide ? 8 : 4), ahead_(aheadFrames),
-          cap_(aheadFrames + historyFrames), ring_(size_t(cap_) * frameBytes_) {
+          cap_(aheadFrames + historyFrames), hop_(rate * 60 / 1000), fade_(rate * 15 / 1000), reach_(rate * 12 / 1000),
+          thin_((rate + 7999) / 8000), ring_(size_t(cap_) * frameBytes_) {
         kernel_.store(kernelFor(1.0));
     }
 
@@ -52,9 +53,11 @@ public:
 
     void setVolume(float v) { volume_.store(std::clamp(v, 0.f, 1.f), std::memory_order_relaxed); }
 
+    // keepPitch: só o andamento muda, a voz continua igual.
     // Uma thread de controle por vez. As tabelas ficam guardadas: o callback pode estar lendo uma.
-    void setSpeed(double s) {
+    void setSpeed(double s, bool keepPitch = false) {
         s = std::clamp(s, 0.25, 2.0);
+        keepPitch_.store(keepPitch, std::memory_order_release);
         kernel_.store(kernelFor(s), std::memory_order_release);
         speed_.store(s, std::memory_order_release);
     }
@@ -81,7 +84,7 @@ public:
         out_.store(0);
         marks_.store(0);
         snapGain_ = true;
-        flowing_ = dry_ = false;
+        flowing_ = dry_ = stretching_ = false;
     }
 
     // ── O callback: não trava, não aloca ──
@@ -90,6 +93,13 @@ public:
         const int64_t w = written_.load(std::memory_order_acquire);
         const double speed = speed_.load(std::memory_order_acquire);
         const int64_t out = out_.load(std::memory_order_relaxed);
+        const bool stretch = speed != 1.0 && keepPitch_.load(std::memory_order_acquire);
+        if (stretch != stretching_) {
+            // Entra e sai do ponto exato que está soando: sem estalo.
+            if (stretch) { grain_ = int64_t(src_) - fade_; at_ = fade_; }
+            else src_ = double(std::clamp<int64_t>(grain_ + at_, 0, w));
+            stretching_ = stretch;
+        }
         int made;
         if (speed == 1.0) {
             const int64_t from = int64_t(src_);
@@ -105,8 +115,8 @@ public:
             src_ = double(from + made);
         } else {
             if (src_ < double(w)) mark(out, src_, speed);
-            made = wide_ ? resample(static_cast<float*>(dst), frames, w, speed)
-                         : resample(static_cast<int16_t*>(dst), frames, w, speed);
+            if (stretch) made = wide_ ? regrain(static_cast<float*>(dst), frames, w, speed) : regrain(static_cast<int16_t*>(dst), frames, w, speed);
+            else made = wide_ ? resample(static_cast<float*>(dst), frames, w, speed) : resample(static_cast<int16_t*>(dst), frames, w, speed);
         }
         if (made > 0) {
             if (wide_) applyGain(static_cast<float*>(dst), made); else applyGain(static_cast<int16_t*>(dst), made);
@@ -227,6 +237,80 @@ private:
         return made;
     }
 
+    // ── Velocidade sem mexer no tom (WSOLA) ──
+    // A música sai em pedaços de 60 ms na velocidade normal. Cada pedaço começa onde a velocidade pede,
+    // com até 12 ms de folga para encaixar a onda na do anterior, e os dois se misturam por 15 ms.
+
+    template <class T> const T* frameAt(int64_t i, int64_t w) const {
+        static constexpr T kSilence[2] = {0, 0};
+        return i < 0 || i >= w ? kSilence : reinterpret_cast<const T*>(ring_.data()) + size_t(i % cap_) * 2;
+    }
+    template <class T> float monoAt(int64_t i, int64_t w) const {
+        const T* f = frameAt<T>(i, w);
+        return float(f[0]) + float(f[1]);
+    }
+
+    // O começo mais parecido com `from` perto de `target`: primeiro numa versão rala do som, depois quadro a quadro.
+    template <class T> int64_t alike(int64_t from, int64_t target, int64_t w) {
+        const int points = fade_ / thin_, lags = 2 * reach_ / thin_;
+        auto thinned = [&](int64_t start, int n, float* out) {
+            for (int i = 0; i < n; i++) {
+                float sum = 0;
+                for (int k = 0; k < thin_; k++) sum += monoAt<T>(start + int64_t(i) * thin_ + k, w);
+                out[i] = sum;
+            }
+        };
+        thinned(from, points, tail_.data());
+        thinned(target - reach_, points + lags, near_.data());
+        float best = 0;
+        int64_t found = target;
+        for (int lag = 0; lag <= lags; lag++) {
+            float cross = 0, power = 1e-9f;
+            for (int i = 0; i < points; i++) { cross += tail_[i] * near_[lag + i]; power += near_[lag + i] * near_[lag + i]; }
+            const float score = cross / std::sqrt(power);
+            if (score > best) { best = score; found = target - reach_ + int64_t(lag) * thin_; }
+        }
+        if (best <= 0) return target;
+        const int64_t middle = found;
+        best = 0;
+        for (int64_t start = middle - thin_; start <= middle + thin_; start++) {
+            float cross = 0, power = 1e-9f;
+            for (int i = 0; i < fade_; i++) {
+                const float a = monoAt<T>(from + i, w), b = monoAt<T>(start + i, w);
+                cross += a * b; power += b * b;
+            }
+            const float score = cross / std::sqrt(power);
+            if (score > best) { best = score; found = start; }
+        }
+        return found;
+    }
+
+    template <class T> int regrain(T* dst, int frames, int64_t w, double speed) {
+        int made = 0;
+        while (made < frames && src_ < double(w)) {
+            if (at_ >= hop_) {
+                before_ = grain_ + hop_;
+                grain_ = alike<T>(before_, int64_t(src_), w);
+                at_ = 0;
+            }
+            const T* now = frameAt<T>(grain_ + at_, w);
+            float l = float(now[0]), r = float(now[1]);
+            if (at_ < fade_) {
+                const T* old = frameAt<T>(before_ + at_, w);
+                const float g = (float(at_) + .5f) / float(fade_);
+                l = float(old[0]) + (l - float(old[0])) * g;
+                r = float(old[1]) + (r - float(old[1])) * g;
+            }
+            put(l, dst[made * 2]);
+            put(r, dst[made * 2 + 1]);
+            made++;
+            at_++;
+            src_ += speed;
+        }
+        src_ = std::min(src_, double(w));
+        return made;
+    }
+
     template <class T> void applyGain(T* d, int frames) {
         const float target = volume_.load(std::memory_order_relaxed);
         if (snapGain_) { gain_ = target; snapGain_ = false; }
@@ -260,6 +344,7 @@ private:
     const bool wide_;
     const int frameBytes_;
     const int ahead_, cap_;
+    const int hop_, fade_, reach_, thin_;
     std::vector<uint8_t> ring_;
     std::atomic<int64_t> written_{0}, readPos_{0}, out_{0}, marks_{0};
     std::array<Mark, kMarks> map_;
@@ -267,13 +352,18 @@ private:
     std::atomic<double> speed_{1.0};
     std::atomic<const Kernel*> kernel_{nullptr};
     std::map<int, std::unique_ptr<Kernel>> kernels_;
-    std::atomic<bool> ending_{false};
+    std::atomic<bool> keepPitch_{false}, ending_{false};
     std::atomic<int> starved_{0};
     // Só o callback mexe (ou rewind, com ele parado).
     double src_ = 0;
     float gain_ = 1.f;
     bool snapGain_ = true;
     bool flowing_ = false, dry_ = false;
+    bool stretching_ = false;
+    int64_t grain_ = 0, before_ = 0;    // começo do pedaço de agora e continuação do anterior
+    int at_ = 0;                        // quadros já entregues do pedaço
+    std::array<float, 128> tail_{};     // a 8 kHz ou menos: 15 ms
+    std::array<float, 384> near_{};     // e 39 ms
 };
 
 } // namespace lume

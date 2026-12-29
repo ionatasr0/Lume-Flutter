@@ -11,7 +11,7 @@ internal object AAudioNative {
     external fun played(handle: Long): Long
     external fun underruns(handle: Long): Int
     external fun setVolume(handle: Long, volume: Float)
-    external fun setSpeed(handle: Long, speed: Float)
+    external fun setSpeed(handle: Long, speed: Float, keepPitch: Boolean)
     external fun setExact(handle: Long, exact: Boolean)
 }
 
@@ -26,6 +26,7 @@ internal class AAudioSink(private val sessionId: Int) : PcmSink {
     private var wide = false
     private var volume = 1f
     private var speed = 1f
+    private var keepPitch = false
     private var exact = false
 
     override fun ensure(rate: Int, wide: Boolean): Boolean {
@@ -41,7 +42,7 @@ internal class AAudioSink(private val sessionId: Int) : PcmSink {
         this.wide = wide
         synchronized(this) {
             AAudioNative.setVolume(fresh, volume)
-            AAudioNative.setSpeed(fresh, speed)
+            AAudioNative.setSpeed(fresh, speed, keepPitch)
             if (exact != openedExact) AAudioNative.setExact(fresh, exact)
             handle = fresh
         }
@@ -70,9 +71,10 @@ internal class AAudioSink(private val sessionId: Int) : PcmSink {
     }
 
     @Synchronized
-    override fun setSpeed(s: Float) {
+    override fun setSpeed(s: Float, keepPitch: Boolean) {
         speed = s
-        if (handle != 0L) AAudioNative.setSpeed(handle, s)
+        this.keepPitch = keepPitch
+        if (handle != 0L) AAudioNative.setSpeed(handle, s, keepPitch)
     }
 
     @Synchronized

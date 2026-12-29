@@ -13,6 +13,8 @@ import 'package:lume_mini/dock.dart';
 import 'package:lume_mini/floating.dart';
 import 'package:lume_mini/karaoke.dart';
 import 'package:lume_mini/labs.dart';
+import 'package:lume_mini/labs_eq.dart';
+import 'package:lume_mini/labs_phone.dart';
 import 'package:lume_mini/labs_screen.dart';
 import 'package:lume_mini/labs_widgets.dart';
 import 'package:lume_mini/look.dart';
@@ -26,7 +28,6 @@ import 'package:lume_mini/playlist_editor.dart';
 import 'package:lume_mini/playlists.dart';
 import 'package:lume_mini/playlists_tab.dart';
 import 'package:lume_mini/prefs.dart';
-import 'package:lume_mini/pro_eq.dart';
 import 'package:lume_mini/rest.dart';
 import 'package:lume_mini/settings_about.dart';
 import 'package:lume_mini/settings_library.dart';
@@ -140,17 +141,15 @@ const _settings = <String, Object?>{
 };
 
 Map<String, Object?> _labs([Map<String, Object?> changes = const {}]) => {
-      'eqEnabled': true, 'preset': 'Plano', 'gains': Float64List(10), 'bass': 0, 'skipSilence': false, 'slowed': false, //
-      'slowSpeed': 85, 'reverb': 0, 'surround': false, 'funMode': 0, 'proEq': false, 'proGains': Float64List(32), 'proPreset': '', 'reverbSize': 60, //
-      'reverbDamp': 40, 'reverbPreDelay': 20, 'reverbType': 0, 'surroundSpeed': 35, 'surroundDepth': 100, 'crossfeed': 0, 'night': 0, 'vintage': 0, //
-      'width': 100, 'karaoke': false, 'echo': 0, 'echoTime': 320, 'echoFeedback': 35, 'chorus': 0, 'exciter': 0, 'deEsser': 0, 'toneBass': 0, //
-      'toneTreble': 0, 'hpMine': '', 'hpTarget': '', 'hpAmount': 100, 'hpNeutral': 'jm1', 'bitPerfect': false, ...changes,
+      'eqEnabled': true, 'eqLocked': false, 'preset': 'Plano', 'curve': Float64List(32), 'bass': 0, 'skipSilence': false, 'speed': 100, 'keepPitch': false, //
+      'reverb': 0, 'wide': 0, 'spin': false, 'reverbSize': 60, 'reverbDamp': 40, 'reverbPreDelay': 20, 'reverbType': 0, 'spinSpeed': 35, 'spinDepth': 100, //
+      'crossfeed': 0, 'night': 0, 'width': 100, 'karaoke': false, 'echo': 0, 'echoTime': 320, 'echoFeedback': 35, 'chorus': 0, 'exciter': 0, 'deEsser': 0, //
+      'toneBass': 0, 'toneTreble': 0, 'hpMine': '', 'hpTarget': '', 'hpAmount': 100, 'bitPerfect': false, ...changes,
     };
 
 Map<String, Object?> _preset(String name, List<double> gains) => {
       'name': name,
-      'gains': Float64List.fromList(gains),
-      'pro': Float64List.fromList([for (var i = 0; i < 32; i++) gains[i * 10 ~/ 32]]),
+      'gains': Float64List.fromList([for (var i = 0; i < 32; i++) gains[i * 10 ~/ 32]]),
     };
 
 Future<Uint8List> _picture(int seed, int px) async {
@@ -312,8 +311,9 @@ void main() {
         _preset('Quente', const [3, 3, 2, 1, 0, -1, -1, 0, 1, 1]),
         _preset('V', const [6, 5, 3, 0, -3, -3, 0, 3, 5, 6]),
         _preset('JM-1', const [-5, -4.4, -2.5, -0.8, 0.1, 0.6, 0, -0.8, -1.2, 4.6]),
+        for (final n in ['Graves', 'Voz', 'Agudos', 'U', 'M', 'W', 'Rock', 'Pop', 'Eletrônica', 'Acústico', 'Noite']) _preset(n, const [4, 3, 0, -1, 2, 4, 2, 0, 1, 3]),
       ],
-      'saved': {'simple': <Object?>[], 'pro': <Object?>[]},
+      'saved': <Object?>[],
       'labs': _labs(),
     });
     final kept = {..._settings};
@@ -1862,10 +1862,11 @@ void main() {
     await shot(tester, '252-editar');
     root.pop();
     await settle(tester);
-    root.push(LiftRoute(const ProEqScreen(), name: 'equalizador'));
+    s.openPage('equalizacao', EqPage(player: player));
     await settle(tester);
     await shot(tester, '253-equalizador');
-    root.pop();
+    expect(tester.takeException(), isNull);
+    await tester.binding.handlePopRoute();
     await settle(tester);
     s.openPage('biblioteca', LibrarySettings(store: s.widget.store));
     await settle(tester);
@@ -1998,11 +1999,16 @@ void main() {
 
   Map<Object?, Object?> lastSet() => sent.lastWhere((c) => c.method == 'set').arguments as Map;
 
-  Future<void> openLabs(WidgetTester tester) async {
+  Future<void> openLabs(WidgetTester tester, [String? page]) async {
     await open(tester);
     shell(tester).goTo(LumeTab.labs);
     await settle(tester);
+    if (page == null) return;
+    await tester.tap(find.text(page).hitTestable());
+    await settle(tester);
   }
+
+  Labs labs() => LabsLink.labs.value!;
 
   testWidgets('o nome do fone aparece inteiro, com a marca', (tester) async {
     await open(tester);
@@ -2020,37 +2026,129 @@ void main() {
     expect(find.text('FLAC, 24 bits, 192 kHz'), findsOneWidget);
   });
 
-  testWidgets('Labs: estilos, bandas e voltar ao original', (tester) async {
+  testWidgets('Labs: a entrada e o equalizador nos três jeitos de ver', (tester) async {
     await openLabs(tester);
     await shot(tester, '71-labs');
-    expect(find.text('Som natural: nenhum ajuste ligado.'), findsOneWidget);
-    await tester.tap(find.text('JM-1'));
+    for (final t in ['Lume Labs', 'Equalização', 'Efeitos', 'Perfil do fone', 'Reprodução']) {
+      expect(find.text(t).hitTestable(), findsOneWidget);
+    }
+    await tester.tap(find.text('Equalização'));
     await settle(tester);
-    expect(lastSet()['preset'], 'JM-1');
-    expect(find.text('O som neutro do Lume'), findsOneWidget);
-    await shot(tester, '72-labs-jm1');
-    // Arrastar a banda de 31 Hz até o topo.
-    final band = find.bySemanticsLabel('31 hertz');
-    final hand = await tester.startGesture(tester.getCenter(band));
-    for (var i = 0; i < 10; i++) {
+    await reach(tester, find.text('V'));
+    await tester.tap(find.text('V'));
+    await settle(tester);
+    expect(lastSet()['preset'], 'V');
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, 1200));
+    await settle(tester);
+    await shot(tester, '72-labs-eq-basico');
+    expect(find.byType(Band), findsNWidgets(5));
+
+    // Ajuste fino nas 32: só a barra tocada muda.
+    await tester.tap(find.text('32 bandas'));
+    await settle(tester);
+    expect(find.byType(Band), findsNWidgets(8));
+    await tester.tap(find.text('Voz').first);
+    await settle(tester);
+    final v = labs().curve;
+    await tester.tap(find.bySemanticsLabel('Aumentar'));
+    await tester.tap(find.bySemanticsLabel('Aumentar'));
+    await settle(tester);
+    expect(labs().curve[16], v[16] + 2);
+    expect([for (var i = 0; i < 32; i++) if (labs().curve[i] != v[i]) i], [16]);
+    expect(labs().preset, 'Personalizado');
+    await shot(tester, '73-labs-eq-32');
+
+    // Passear pelos jeitos de ver não muda nada, nem manda nada para o motor.
+    final fine = labs().curve;
+    final calls = sent.length;
+    for (final view in ['16 bandas', 'Básico', '32 bandas', 'Básico']) {
+      await tester.tap(find.text(view));
+      await settle(tester);
+      if (view == '16 bandas') await shot(tester, '74-labs-eq-16');
+    }
+    expect(labs().curve, fine);
+    expect(sent.length, calls);
+
+    // Arrastar no Básico soma: as outras barras e o dente feito nas 32 continuam.
+    final hand = await tester.startGesture(tester.getCenter(find.bySemanticsLabel('Detalhe')));
+    for (var i = 0; i < 12; i++) {
       await hand.moveBy(const Offset(0, -12));
       await tester.pump(const Duration(milliseconds: 16));
     }
     await hand.up();
     await settle(tester);
-    expect(LabsLink.labs.value!.gains.first, 12);
-    expect((lastSet()['gains']! as List).first, 12);
-    expect(find.text('Personalizado'), findsOneWidget);
-    await tester.tap(find.text('Voltar ao original'));
+    expect(labs().curve[24], 12);
+    expect([for (final p in [5, 11, 17]) labs().curve[p]], [for (final p in [5, 11, 17]) fine[p]]);
+    expect(labs().curve[16], fine[16]);
+    // Toque duplo zera.
+    await tester.tap(find.bySemanticsLabel('Detalhe'));
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tap(find.bySemanticsLabel('Detalhe'));
     await settle(tester);
-    expect(LabsLink.labs.value!.changesSound, isFalse);
-    await tester.tap(find.text('Desfazer'));
+    expect(labs().curve[24], 0);
+    expect(find.text('Detalhe, 0 dB'), findsOneWidget);
+  });
+
+  testWidgets('Labs: equalizador travado, nada muda ao tocar', (tester) async {
+    await openLabs(tester, 'Equalização');
+    await tester.tap(find.bySemanticsLabel('Travar'));
     await settle(tester);
-    expect(LabsLink.labs.value!.changesSound, isTrue);
-    // Escondeu o aviso sozinho: nada fica preso na tela.
-    await tester.pump(const Duration(seconds: 6));
+    expect(lastSet(), {'eqLocked': true});
+    expect(find.text('Travado. Toque em Travado para mexer.'), findsOneWidget);
+    await shot(tester, '75-labs-eq-travado');
+    final before = labs().only(['eqEnabled', 'preset', 'curve', 'bass']);
+    final calls = sent.length;
+    await tester.drag(find.byType(Band).first, const Offset(0, -80), warnIfMissed: false);
     await settle(tester);
-    expect(find.text('Desfazer'), findsNothing);
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, 1200));
+    await settle(tester);
+    for (final b in ['Aumentar', 'Diminuir']) {
+      await tester.tap(find.bySemanticsLabel(b), warnIfMissed: false);
+    }
+    await tester.tap(find.byType(Switch).first, warnIfMissed: false);
+    await reach(tester, find.text('JM-1'));
+    await tester.tap(find.text('JM-1'), warnIfMissed: false);
+    await reach(tester, find.text('Alto'));
+    await tester.tap(find.text('Alto'), warnIfMissed: false);
+    await settle(tester);
+    expect(labs().only(before.keys), before);
+    expect(sent.length, calls);
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, 1600));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Travado'));
+    await reach(tester, find.text('Alto'));
+    await tester.tap(find.text('Alto'));
+    await settle(tester);
+    expect(lastSet(), {'bass': 1000});
+  });
+
+  testWidgets('Labs: salvar, renomear e apagar um preset', (tester) async {
+    await openLabs(tester, 'Equalização');
+    await reach(tester, find.text('Salvar como preset'));
+    await tester.tap(find.text('Salvar como preset'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), 'rock');
+    await settle(tester);
+    expect(find.textContaining('já é um nome do app'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Ônibus');
+    await settle(tester);
+    await shot(tester, '80-labs-salvar');
+    await tester.tap(find.text('Salvar'));
+    await settle(tester);
+    expect(LabsLink.saved.value.single.name, 'Ônibus');
+    expect(labs().preset, 'Ônibus');
+    await reach(tester, find.text('Renomear'));
+    await tester.tap(find.text('Ver todos (16)'));
+    await settle(tester);
+    await shot(tester, '81-labs-presets');
+    await reach(tester, find.text('Apagar'));
+    await tester.tap(find.text('Apagar'));
+    await settle(tester);
+    expect(LabsLink.saved.value, isEmpty);
+    await tester.tap(find.text('Desfazer').last);
+    await settle(tester);
+    expect(LabsLink.saved.value, hasLength(1));
+    expect(labs().preset, 'Ônibus');
   });
 
   testWidgets('Labs: um ajuste de cada vez para o motor, e o eco velho não puxa o controle', (tester) async {
@@ -2066,104 +2164,108 @@ void main() {
     expect(LabsLink.labs.value!.n('bass'), 500);
   });
 
-  testWidgets('Labs: efeitos, nightcore no lugar do slowed e uma parte por vez', (tester) async {
-    await openLabs(tester);
-    await tester.scrollUntilVisible(find.text('Efeitos'), 200, scrollable: find.byType(Scrollable).last);
-    await tester.tap(find.text('Efeitos'));
-    await settle(tester);
-    await shot(tester, '73-labs-efeitos');
-    await tester.ensureVisible(find.text('Ligar o clássico'));
-    await tester.tap(find.text('Ligar o clássico'));
-    await settle(tester);
-    expect(lastSet(), {'slowed': true, 'slowSpeed': 85, 'reverb': 45});
-    await shot(tester, '74-labs-slowed');
-    await tester.ensureVisible(find.text('Nightcore'));
-    await settle(tester);
+  testWidgets('Labs: efeitos, velocidade e desligar tudo', (tester) async {
+    await openLabs(tester, 'Efeitos');
+    expect(find.text('Nenhum efeito ligado'), findsOneWidget);
     await tester.tap(find.text('Nightcore'));
     await settle(tester);
-    expect(LabsLink.labs.value!.slowed, isFalse);
-    expect(LabsLink.labs.value!.speed, 125);
-    await tester.ensureVisible(find.text('Reprodução'));
+    expect(lastSet(), {'speed': 125, 'keepPitch': false});
+    expect(find.text('Velocidade e tom mudam juntos'), findsOneWidget);
+    await reach(tester, find.text('Manter o tom'));
+    await tester.tap(find.text('Manter o tom'));
     await settle(tester);
-    await tester.tap(find.text('Reprodução'));
+    expect(find.text('Só a velocidade muda, a voz continua igual'), findsOneWidget);
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, 1200));
     await settle(tester);
-    expect(find.text('Modo diversão'), findsNothing);
-    await shot(tester, '75-labs-reproducao');
+    // Com o tom mantido não é mais o Nightcore.
+    expect(find.text('Velocidade 1,25×'), findsOneWidget);
+    await shot(tester, '76-labs-efeitos');
+    await tester.tap(find.bySemanticsLabel('Reverb: Médio'));
+    await settle(tester);
+    expect(lastSet()['reverb'], 45);
+    await reach(tester, find.text('Surround giratório 8D'));
+    await tester.tap(find.bySemanticsLabel('Surround: Baixo'));
+    await tester.tap(find.text('Surround giratório 8D'));
+    await settle(tester);
+    expect((labs().n('wide'), labs().on('spin')), (35, true));
+    await shot(tester, '77-labs-efeitos-meio');
+    await reach(tester, find.text('Chorus'));
+    await shot(tester, '78-labs-efeitos-fim');
+    for (final gone in ['Festa', 'Festa ao lado', 'Imersivo', 'Vinil', 'Fita cassete', 'Rádio AM']) {
+      expect(find.text(gone), findsNothing);
+    }
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, 3000));
+    await settle(tester);
+    expect(find.text('4 efeitos ligados'), findsOneWidget);
+    await tester.tap(find.text('Desligar tudo'));
+    await settle(tester);
+    expect(labs().effects, isEmpty);
+    await tester.tap(find.text('Desfazer'));
+    await settle(tester);
+    expect(labs().effects, ['Velocidade 1,25×', 'Reverb', 'Surround', '8D']);
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    expect(find.text('Desfazer'), findsNothing);
+  });
+
+  testWidgets('Labs: perfil do fone', (tester) async {
+    await openLabs(tester, 'Perfil do fone');
+    expect(find.textContaining('Escolha o seu fone primeiro'), findsOneWidget);
+    // "Soar como" só libera depois do fone.
+    await tester.tap(find.bySemanticsLabel('Escolher como soar'), warnIfMissed: false);
+    await settle(tester);
+    expect(find.byType(PhonePicker), findsNothing);
+    await tester.tap(find.bySemanticsLabel('Escolher meu fone'));
+    await settle(tester);
+    await shot(tester, '82-labs-busca-fone');
+    await tester.tap(find.text('HUAWEI FreeBuds 4i'));
+    await settle(tester);
+    expect(sent.last.arguments, {'mine': 'HUAWEI FreeBuds 4i|in', 'target': ''});
+    final curve = labs().curve;
+    LabsLink.receive({'labs': _labs({'hpMine': 'HUAWEI FreeBuds 4i|in'})});
+    await settle(tester);
+    expect(find.textContaining('O HUAWEI FreeBuds 4i está corrigido para o som neutro.'), findsOneWidget);
+    expect(labs().curve, curve);
+    await shot(tester, '84-labs-fone');
+    await tester.tap(find.bySemanticsLabel('Escolher como soar'));
+    await settle(tester);
+    await tester.tap(find.text('Sony WF-1000XM4'));
+    await settle(tester);
+    expect(sent.last.arguments, {'mine': 'HUAWEI FreeBuds 4i|in', 'target': 'Sony WF-1000XM4|in'});
+    await tester.tap(find.bySemanticsLabel('Trocar meu fone'));
+    await settle(tester);
+    await tester.tap(find.text('Nenhum'));
+    await settle(tester);
+    expect(sent.last.arguments, {'mine': '', 'target': ''});
+  });
+
+  testWidgets('Labs: reprodução com bit perfect, e o mesmo fade dos Ajustes', (tester) async {
+    await openLabs(tester, 'Reprodução');
+    await shot(tester, '79-labs-reproducao');
+    await tester.tapAt(tester.getCenter(find.byType(Slider).first));
+    await settle(tester);
+    expect(PrefsLink.now.fadeIn, 6);
+    await reach(tester, find.text('Bit perfect'));
     await tester.tap(find.text('Bit perfect'));
     await settle(tester);
     expect(lastSet(), {'bitPerfect': true});
     expect(find.text('Ligado, esperando um DAC ou fone USB'), findsOneWidget);
-  });
-
-  testWidgets('Labs: perfil do fone', (tester) async {
-    await openLabs(tester);
-    await tester.ensureVisible(find.text('Fone e palco'));
+    expect(find.textContaining('fades e perfil do fone ficam em pausa'), findsOneWidget);
+    player.apply({'output': {'kind': 'usb', 'name': 'DAC', 'bitPerfect': true}});
     await settle(tester);
-    await tester.tap(find.text('Fone e palco'));
+    expect(find.text('Confirmado: o Android entrega o som sem converter'), findsOneWidget);
+    expect(find.textContaining('Agora, equalização'), findsOneWidget);
+    await shot(tester, '85-labs-bit-perfect');
+    // Nos Ajustes, o fade está no mesmo lugar.
+    shell(tester).goTo(LumeTab.faixas);
     await settle(tester);
-    await tester.tap(find.text('Meu fone'));
-    await settle(tester);
-    await shot(tester, '76-labs-busca-fone');
-    await tester.tap(find.text('HUAWEI FreeBuds 4i'));
-    await settle(tester);
-    expect(sent.last.arguments, {'mine': 'HUAWEI FreeBuds 4i|in', 'target': '', 'amount': 100});
-    LabsLink.receive({'labs': _labs({'hpMine': 'HUAWEI FreeBuds 4i|in', 'proEq': true})});
-    await settle(tester);
-    expect(find.text('HUAWEI FreeBuds 4i · In-ear'), findsOneWidget);
-    await shot(tester, '77-labs-fone');
-  });
-
-  testWidgets('Modo Pro: desenhar, salvar e a tela cheia', (tester) async {
-    await openLabs(tester);
-    LabsLink.change({'proEq': true});
-    await settle(tester);
-    await tester.ensureVisible(find.text('Desenhar'));
-    await settle(tester);
-    await tester.tap(find.text('Desenhar'));
-    await settle(tester);
-    final curve = find.byWidgetPredicate((w) => w is CustomPaint && w.painter.runtimeType.toString() == '_CurvePainter');
-    final box = tester.getRect(curve);
-    final hand = await tester.startGesture(box.topLeft + const Offset(4, 10));
-    for (var i = 0; i < 12; i++) {
-      await hand.moveBy(Offset(box.width / 12.5, 5));
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    await hand.up();
-    await settle(tester);
-    final gains = LabsLink.labs.value!.proGains;
-    // Descendo da esquerda para a direita, sem buraco nenhum no caminho.
-    expect([for (var i = 1; i < 31; i++) gains[i] <= gains[i - 1]], everyElement(isTrue));
-    expect(gains[2], greaterThan(5));
-    await shot(tester, '78-labs-pro');
-    Navigator.of(tester.element(find.byType(Shell))).push(LiftRoute(const ProEqScreen(), name: 'equalizador'));
-    await settle(tester);
-    await tester.tap(find.text('V').last);
-    await settle(tester);
-    expect(LabsLink.labs.value!.proPreset, 'V');
-    await tester.tap(find.text('Salvar como meu').last);
-    await settle(tester);
-    await shot(tester, '80-labs-salvar');
-    await tester.enterText(find.byType(TextField), 'Ônibus');
-    await settle(tester);
-    await tester.tap(find.text('Salvar'));
-    await settle(tester);
-    expect(LabsLink.saved.value.pro.single.name, 'Ônibus');
-    expect(LabsLink.labs.value!.proPreset, 'Ônibus');
-    await shot(tester, '79-labs-tela-cheia');
-    await tester.tap(find.text('Apagar').last);
-    await settle(tester);
-    expect(LabsLink.saved.value.pro, isEmpty);
-    await tester.tap(find.text('Desfazer').last);
-    await settle(tester);
-    expect(LabsLink.saved.value.pro, hasLength(1));
-    await tester.binding.handlePopRoute();
-    await settle(tester);
-    expect(find.byType(ProEqScreen), findsNothing);
+    await settings(tester, 'Reprodução');
+    expect(find.text('6 s'), findsOneWidget);
   });
 
   testWidgets('do player para o Labs, em letra grande e tema claro', (tester) async {
     await open(tester);
-    LabsLink.change({'preset': 'V', 'gains': LabsLink.presets.last.gains, 'echo': 20});
+    LabsLink.change({'preset': 'V', 'curve': LabsLink.presets[2].gains, 'echo': 20});
     shell(tester).openPlayer();
     await settle(tester);
     Look.now.change(theme: LumeTheme.claro);
@@ -2174,8 +2276,20 @@ void main() {
     await settle(tester);
     expect(shell(tester).playerSlide.shown, isFalse);
     expect(shell(tester).tab.value, LumeTab.labs);
-    expect(find.byType(EqBands), findsOneWidget);
     await shot(tester, '83-labs-claro-grande');
+    for (final (page, name) in const [('Equalização', '86'), ('Efeitos', '87'), ('Perfil do fone', '88'), ('Reprodução', '89')]) {
+      await tester.tap(find.text(page).hitTestable());
+      await settle(tester);
+      if (page == 'Equalização') await tester.tap(find.text('32 bandas'));
+      await settle(tester);
+      await shot(tester, '$name-labs-grande-1');
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -620));
+      await settle(tester);
+      await shot(tester, '$name-labs-grande-2');
+      expect(tester.takeException(), isNull);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+    }
   });
 
   Future<void> toPlaylists(WidgetTester tester) async {

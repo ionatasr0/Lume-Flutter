@@ -4,13 +4,11 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.tanh
 
 /**
  * Uma foto dos ajustes de efeito. O app troca a foto inteira de uma vez e a thread de áudio
@@ -25,23 +23,20 @@ class FxSettings(
     val reverbDamp: Float = 0.4f,
     /** Pré-delay: quanto o eco demora para começar, em ms. */
     val reverbPreDelayMs: Float = 20f,
-    /** Surround 8D. */
-    val surround: Boolean = false,
+    /** Surround, 0 a 1: abre o som para os lados. */
+    val wide: Float = 0f,
+    /** Surround giratório 8D. */
+    val spin: Boolean = false,
     /** Velocidade do giro, 0 (bem lento) a 1 (rápido). */
-    val surroundSpeed: Float = 0.35f,
+    val spinSpeed: Float = 0.35f,
     /** Quanto o som se afasta do centro, 0 a 1. */
-    val surroundDepth: Float = 1f,
-    /** Modo diversão (LumeFx.FUN_*). */
-    val funMode: Int = 0,
-    /** Equalizador de 32 bandas. */
-    val proEq: Boolean = false,
-    val proGains: FloatArray = FloatArray(LumeFx.PRO_BANDS),
+    val spinDepth: Float = 1f,
+    /** As 32 bandas do equalizador já somadas com as do perfil do fone, em dB. */
+    val bands: FloatArray = FloatArray(LumeFx.BANDS),
     /** Crossfeed para fone: 0 desligado, 1 suave, 2 médio, 3 forte. */
     val crossfeed: Int = 0,
     /** Volume noturno: 0 desligado, 1 leve, 2 forte. */
     val night: Int = 0,
-    /** Retrô: 0 desligado, 1 vinil, 2 fita, 3 rádio AM. */
-    val vintage: Int = 0,
     /** Largura estéreo: 0 mono, 1 normal, 2 bem aberto. */
     val width: Float = 1f,
     /** Karaokê: tira a voz do centro e mantém o grave. */
@@ -61,8 +56,8 @@ class FxSettings(
     val toneTreble: Float = 0f,
 ) {
     val active: Boolean
-        get() = reverb > 0.001f || surround || funMode == LumeFx.FUN_WATER || funMode == LumeFx.FUN_ATMOS ||
-            proEq || crossfeed != 0 || night != 0 || vintage != 0 || abs(width - 1f) > 0.005f || karaoke ||
+        get() = reverb > 0.001f || wide > 0.001f || spin || bands.any { abs(it) > 0.05f } || crossfeed != 0 || night != 0 ||
+            abs(width - 1f) > 0.005f || karaoke ||
             echo > 0.001f || chorus > 0.001f || exciter > 0.001f || deEsser > 0.001f ||
             abs(toneBass) > 0.05f || abs(toneTreble) > 0.05f
 }
@@ -73,26 +68,17 @@ object LumeFx {
 
     val active: Boolean get() = settings.active
 
-    const val PRO_BANDS = 32
+    const val BANDS = 32
 
     /** Centros das 32 bandas: de 20 Hz a 20 kHz, em passos iguais na escala logarítmica. */
-    val proFreqs: DoubleArray = DoubleArray(PRO_BANDS) { i -> 20.0 * Math.pow(1000.0, i / (PRO_BANDS - 1.0)) }
-
-    const val FUN_NONE = 0
-    const val FUN_NIGHTCORE = 1
-    const val FUN_WATER = 2
-    const val FUN_ATMOS = 3
-
-    const val VINTAGE_VINYL = 1
-    const val VINTAGE_TAPE = 2
-    const val VINTAGE_RADIO = 3
+    val hz: DoubleArray = DoubleArray(BANDS) { i -> 20.0 * Math.pow(1000.0, i / (BANDS - 1.0)) }
 }
 
 /**
  * O processamento em si, em blocos: cada efeito passa pelo bloco inteiro de uma vez e efeitos
  * desligados nem entram no laço. Ligar, desligar e trocar de modo é sempre suave.
  *
- * Ordem: EQ Pro → tom → de-esser → exciter → palco (largura/karaokê) → retrô → diversão →
+ * Ordem: equalizador e fone → tom → de-esser → exciter → palco (largura/karaokê) → surround →
  * chorus → 8D → crossfeed → eco → reverb → volume noturno → limitador.
  */
 internal class FxDsp {
@@ -100,8 +86,7 @@ internal class FxDsp {
     private var k = 0.0006f // suavização por amostra (~35 ms)
 
     val busy: Boolean
-        get() = eqMix > 1e-4f || stageMix > 1e-4f || abs(curWidth - 1f) > 1e-3f || vMix > 1e-4f ||
-            waterMix > 1e-4f || atmosMix > 1e-4f || surroundMix > 1e-4f || cfMix > 1e-4f ||
+        get() = eqOn || stageMix > 1e-4f || abs(curWidth - 1f) > 1e-3f || wideMix > 1e-4f || spinMix > 1e-4f || cfMix > 1e-4f ||
             reverbMix > 1e-4f || nightMix > 1e-4f || echoMix > 1e-4f || chorusMix > 1e-4f ||
             exciterMix > 1e-4f || deEssMix > 1e-4f || toneOn
 
@@ -127,50 +112,29 @@ internal class FxDsp {
         return if (abs(next - target) < 1e-4f) target else next
     }
 
-    // ── EQ Pro ──
-    private val eqL = Array(LumeFx.PRO_BANDS) { Biquad() }
-    private val eqR = Array(LumeFx.PRO_BANDS) { Biquad() }
-    private val eqCur = FloatArray(LumeFx.PRO_BANDS)
-    private val eqActive = IntArray(LumeFx.PRO_BANDS)
-    private var eqCount = 0
+    // ── Equalizador e fone ──
+    private val eqL = Array(LumeFx.BANDS) { Biquad() }
+    private val eqR = Array(LumeFx.BANDS) { Biquad() }
+    private val eqCur = FloatArray(LumeFx.BANDS)
+    private val eqActive = IntArray(LumeFx.BANDS)
     private var eqPre = 1f
-    private var eqMix = 0f
+    private var eqOn = false
+    private var eqSnap = true
 
     // ── Palco: largura e karaokê ──
     private var curWidth = 1f
     private var stageMix = 0f // karaokê
     private val bassKeep = Biquad()
 
-    // ── Retrô ──
-    private var vMode = 0
-    private var vMix = 0f
-    private val modL = FloatArray(4096)
-    private val modR = FloatArray(4096)
-    private var modPos = 0
-    private val wow = Osc()
-    private val wow2 = Osc()
-    private val flutter = Osc()
-    private val vf1L = Biquad(); private val vf1R = Biquad()
-    private val vf2L = Biquad(); private val vf2R = Biquad()
-    private val vf3L = Biquad(); private val vf3R = Biquad()
-    private var crackle = 0f
-    private var noiseLp = 0f
-    private var hissPrev = 0f
-    private var seed = 0x2545F491
-
-    // ── Diversão ──
-    private var waterMix = 0f
-    private var atmosMix = 0f
-    private val wL1 = Biquad(); private val wL2 = Biquad()
-    private val wR1 = Biquad(); private val wR2 = Biquad()
-    private var waterPhase = 0.0
-    private val shelf = Biquad()
-    private val early = FloatArray(16384)
-    private var earlyPos = 0
+    // ── Surround ──
+    private var wideMix = 0f
+    private val room = FloatArray(16384)
+    private var roomPos = 0
     private var taps = IntArray(0)
+    private val wideLow = Biquad()
 
     // ── Surround 8D ──
-    private var surroundMix = 0f
+    private var spinMix = 0f
     private val spin = Osc()
     private val itd = FloatArray(256)
     private var itdPos = 0
@@ -223,17 +187,14 @@ internal class FxDsp {
         pre = FloatArray((0.15 * sampleRate).toInt() + 2)
         revHpK = exp(-2.0 * PI * 180.0 / sampleRate).toFloat()
         backK = (1.0 - exp(-2.0 * PI * 3500.0 / sampleRate)).toFloat()
-        shelf.lowShelf(sampleRate, 90.0, 8.0)
+        wideLow.highPass(sampleRate, 180.0, 0.707)
         bassKeep.lowPass(sampleRate, 160.0, 0.707)
-        taps = intArrayOf(7, 11, 17, 23, 31, 41).map { (it * sampleRate / 1000).coerceAtMost(early.size - 1) }.toIntArray()
-        setWater(420.0)
+        taps = intArrayOf(7, 13, 19, 29).map { (it * sampleRate / 1000).coerceAtMost(room.size - 1) }.toIntArray()
         nightAtt = (1.0 - exp(-CTRL / (0.010 * sampleRate))).toFloat()
         nightRel = (1.0 - exp(-CTRL / (0.300 * sampleRate))).toFloat()
         limRel = exp(-1.0 / (0.060 * sampleRate)).toFloat()
-        for (i in eqCur.indices) eqCur[i] = 0f
-        eqCount = 0
-        eqPre = 1f
-        setVintage(vMode)
+        // Os filtros são de outra taxa: recomeçam já na curva pedida, sem ela subir aos poucos.
+        eqSnap = true
         setCrossfeed(cfMode)
         reset()
     }
@@ -241,11 +202,7 @@ internal class FxDsp {
     fun reset() {
         eqL.forEach { it.clear() }; eqR.forEach { it.clear() }
         bassKeep.clear()
-        modL.fill(0f); modR.fill(0f)
-        vf1L.clear(); vf1R.clear(); vf2L.clear(); vf2R.clear(); vf3L.clear(); vf3R.clear()
-        crackle = 0f; noiseLp = 0f; hissPrev = 0f
-        wL1.clear(); wL2.clear(); wR1.clear(); wR2.clear(); shelf.clear()
-        early.fill(0f)
+        room.fill(0f); wideLow.clear()
         itd.fill(0f); backLp = 0f
         cfLoL = 0f; cfLoR = 0f; cfHiL = 0f; cfHiR = 0f; cfPrevL = 0f; cfPrevR = 0f
         plate.clear(); hall.clear()
@@ -263,10 +220,9 @@ internal class FxDsp {
         stageDeEss(l, r, n, s)
         stageExciter(l, r, n, s)
         stageStage(l, r, n, s)
-        stageVintage(l, r, n, s)
-        stageFun(l, r, n, s)
+        stageWide(l, r, n, s)
         stageChorus(l, r, n, s)
-        stageSurround(l, r, n, s)
+        stageSpin(l, r, n, s)
         stageCrossfeed(l, r, n, s)
         stageEcho(l, r, n, s)
         stageReverb(l, r, n, s)
@@ -274,23 +230,20 @@ internal class FxDsp {
         stageLimiter(l, r, n)
     }
 
-    // ───────────────────────── EQ Pro ─────────────────────────
+    // ───────────────────────── Equalizador e fone ─────────────────────────
 
     private fun stageEq(l: FloatArray, r: FloatArray, n: Int, s: FxSettings) {
-        val target = if (s.proEq) 1f else 0f
-        if (eqMix < 1e-4f && target == 0f) { eqMix = 0f; return }
-        // Ganhos deslizam no máximo ~40 dB/s: pintar a curva não estala.
-        val step = max(0.25f, 40f * n / rate)
+        // Ganhos deslizam no máximo ~40 dB/s: arrastar uma barra, ligar e desligar não estalam.
+        val step = if (eqSnap) 48f else max(0.25f, 40f * n / rate)
         var top = 0f
         var count = 0
-        for (i in 0 until LumeFx.PRO_BANDS) {
-            val want = s.proGains.getOrElse(i) { 0f }.coerceIn(-12f, 12f)
+        for (i in 0 until LumeFx.BANDS) {
+            val want = s.bands.getOrElse(i) { 0f }.coerceIn(-24f, 24f)
             val was = eqCur[i]
             val now = if (abs(want - was) <= step) want else was + if (want > was) step else -step
-            val hz = LumeFx.proFreqs[i]
-            val use = abs(now) > 0.05f && hz < rate * 0.45
-            if (use) {
-                val wasUsed = abs(was) > 0.05f
+            val hz = LumeFx.hz[i]
+            if (abs(now) > 0.05f && hz < rate * 0.45) {
+                val wasUsed = abs(was) > 0.05f && !eqSnap
                 if (!wasUsed) { eqL[i].clear(); eqR[i].clear() }
                 if (now != was || !wasUsed) { eqL[i].peak(rate, hz, 4.3, now.toDouble()); eqR[i].peak(rate, hz, 4.3, now.toDouble()) }
                 eqActive[count++] = i
@@ -298,27 +251,24 @@ internal class FxDsp {
             eqCur[i] = now
             if (now > top) top = now
         }
-        eqCount = count
         // Folga: o limitador cuida do resto, então basta tirar parte do maior reforço.
         val preTo = 10f.pow(-top * 0.6f / 20f)
-        val preFrom = eqPre
+        val preFrom = if (eqSnap) preTo else eqPre
         eqPre = preTo
-        var m = eqMix
+        eqSnap = false
+        eqOn = count > 0
+        if (!eqOn && preFrom == 1f && preTo == 1f) return
         val inv = 1f / n
         for (j in 0 until n) {
-            m += (target - m) * k
             val g = preFrom + (preTo - preFrom) * (j * inv)
-            var el = l[j] * g
-            var er = r[j] * g
-            for (c in 0 until count) {
-                val b = eqActive[c]
-                el = eqL[b].run(el)
-                er = eqR[b].run(er)
-            }
-            l[j] += (el - l[j]) * m
-            r[j] += (er - r[j]) * m
+            l[j] *= g
+            r[j] *= g
         }
-        eqMix = m
+        // Uma banda de cada vez no bloco todo: é a ordem mais leve para o processador.
+        for (c in 0 until count) {
+            eqL[eqActive[c]].run(l, n)
+            eqR[eqActive[c]].run(r, n)
+        }
     }
 
     // ───────────────────── Largura e karaokê ─────────────────────
@@ -353,197 +303,48 @@ internal class FxDsp {
         stageMix = m
     }
 
-    // ───────────────────────── Retrô ─────────────────────────
+    // ───────────────────────── Surround ─────────────────────────
 
-    private fun setVintage(mode: Int) {
-        vMode = mode
-        when (mode) {
-            LumeFx.VINTAGE_VINYL -> {
-                vf1L.highPass(rate, 35.0, 0.707); vf1R.highPass(rate, 35.0, 0.707)
-                vf2L.lowPass(rate, 11500.0, 0.707); vf2R.lowPass(rate, 11500.0, 0.707)
-                vf3L.lowShelf(rate, 120.0, 1.5); vf3R.lowShelf(rate, 120.0, 1.5)
-                wow.set(rate, 0.55); wow2.set(rate, 0.0); flutter.set(rate, 0.0)
-            }
-            LumeFx.VINTAGE_TAPE -> {
-                vf1L.lowShelf(rate, 75.0, 2.5); vf1R.lowShelf(rate, 75.0, 2.5)
-                vf2L.lowPass(rate, 13000.0, 0.6); vf2R.lowPass(rate, 13000.0, 0.6)
-                vf3L.highPass(rate, 25.0, 0.707); vf3R.highPass(rate, 25.0, 0.707)
-                wow.set(rate, 0.8); wow2.set(rate, 0.37); flutter.set(rate, 7.1)
-            }
-            LumeFx.VINTAGE_RADIO -> {
-                vf1L.highPass(rate, 350.0, 0.8); vf1R.highPass(rate, 350.0, 0.8)
-                vf2L.lowPass(rate, 3300.0, 0.9); vf2R.lowPass(rate, 3300.0, 0.9)
-                vf3L.lowPass(rate, 3600.0, 0.6); vf3R.lowPass(rate, 3600.0, 0.6)
-                wow.set(rate, 0.0); wow2.set(rate, 0.0); flutter.set(rate, 0.0)
-            }
-        }
-    }
-
-    private fun stageVintage(l: FloatArray, r: FloatArray, n: Int, s: FxSettings) {
-        val want = s.vintage.coerceIn(0, 3)
-        // Troca de modo: desce o atual até zero e só então entra o novo.
-        if (want != vMode && vMix < 1e-3f) {
-            vMix = 0f
-            modL.fill(0f); modR.fill(0f)
-            vf1L.clear(); vf1R.clear(); vf2L.clear(); vf2R.clear(); vf3L.clear(); vf3R.clear()
-            setVintage(want)
-        }
-        if (vMode == 0) { vMix = 0f; return }
-        val target = if (want == vMode) 1f else 0f
-        val ms = rate / 1000f
-        val base = 4f * ms
-        val (wowD, wow2D, flutD) = when (vMode) {
-            LumeFx.VINTAGE_VINYL -> Triple(0.22f * ms, 0f, 0f)
-            LumeFx.VINTAGE_TAPE -> Triple(0.35f * ms, 0.2f * ms, 0.035f * ms)
-            else -> Triple(0f, 0f, 0f)
-        }
-        val mask = modL.size - 1
-        var m = vMix
+    /** Os lados crescem e ganham reflexos curtos do centro, um contrário do outro: em mono eles se anulam e a voz não muda. */
+    private fun stageWide(l: FloatArray, r: FloatArray, n: Int, s: FxSettings) {
+        val target = s.wide.coerceIn(0f, 1f)
+        if (wideMix < 1e-4f && target <= 0.001f) { wideMix = 0f; return }
+        if (wideMix == 0f) { room.fill(0f); wideLow.clear() }
+        val size = room.size
+        var m = wideMix
         for (j in 0 until n) {
             m += (target - m) * k
-            val inL = l[j]
-            val inR = r[j]
-            modL[modPos] = inL
-            modR[modPos] = inR
-            val d = base + wowD * wow.next() + wow2D * wow2.next() + flutD * flutter.next()
-            val rp = modPos - d
-            val i0 = floor(rp).toInt()
-            val f = rp - i0
-            val a = i0 and mask
-            val b = (i0 + 1) and mask
-            var x = modL[a] + (modL[b] - modL[a]) * f
-            var y = modR[a] + (modR[b] - modR[a]) * f
-            modPos = (modPos + 1) and mask
-            when (vMode) {
-                LumeFx.VINTAGE_VINYL -> {
-                    x = vf3L.run(vf2L.run(vf1L.run(x)))
-                    y = vf3R.run(vf2R.run(vf1R.run(y)))
-                    // Palco um pouco mais estreito, chiado de superfície e estalos.
-                    val mid = (x + y) * 0.5f
-                    x = mid + (x - mid) * 0.85f
-                    y = mid + (y - mid) * 0.85f
-                    val dust = surface() + crackleSample()
-                    x += dust; y += dust * 0.92f
-                }
-                LumeFx.VINTAGE_TAPE -> {
-                    x = vf3L.run(vf2L.run(sat(vf1L.run(x), 1.5f)))
-                    y = vf3R.run(vf2R.run(sat(vf1R.run(y), 1.5f)))
-                    val h = hiss()
-                    x += h; y += h * 0.8f
-                }
-                else -> {
-                    var mono = (x + y) * 0.5f
-                    mono = vf3L.run(vf2L.run(vf1L.run(mono)))
-                    mono = sat(mono * 1.6f, 2.2f) + rnd() * 0.0025f
-                    x = mono; y = mono
-                }
+            val mid = (l[j] + r[j]) * 0.5f
+            val side = (l[j] - r[j]) * 0.5f
+            // Sem o grave, que fica firme no meio.
+            room[roomPos] = wideLow.run(mid)
+            var air = 0f
+            for (t in taps.indices) {
+                var i = roomPos - taps[t]
+                if (i < 0) i += size
+                air += room[i] * (if (t % 2 == 0) 0.34f else -0.27f)
             }
-            l[j] = inL + (x - inL) * m
-            r[j] = inR + (y - inR) * m
+            roomPos++
+            if (roomPos >= size) roomPos = 0
+            val open = side * (1f + 0.7f * m) + air * m
+            l[j] = mid + open
+            r[j] = mid - open
         }
-        wow.normalize(); wow2.normalize(); flutter.normalize()
-        vMix = m
-        if (m < 1e-4f && target == 0f && want == 0) { vMix = 0f; vMode = 0 }
-    }
-
-    private fun rnd(): Float {
-        var x = seed
-        x = x xor (x shl 13); x = x xor (x ushr 17); x = x xor (x shl 5)
-        seed = x
-        return x * 4.656613e-10f
-    }
-
-    /** Chiado de superfície do disco: ruído abafado, bem baixinho. */
-    private fun surface(): Float {
-        noiseLp += 0.18f * (rnd() - noiseLp)
-        return noiseLp * 0.004f
-    }
-
-    /** Estalos: alguns grandes por segundo e muitos pequenininhos. */
-    private fun crackleSample(): Float {
-        val p = (rnd() + 1f) * 0.5f
-        if (p < 2.5f / rate) crackle = (if (rnd() > 0f) 1f else -1f) * (0.04f + 0.08f * abs(rnd()))
-        else if (p < 40f / rate) crackle = rnd() * 0.012f
-        val out = crackle
-        crackle *= 0.55f
-        return out
-    }
-
-    /** Chiado de fita: ruído brilhante. */
-    private fun hiss(): Float {
-        val w = rnd()
-        val h = w - hissPrev * 0.6f
-        hissPrev = w
-        return h * 0.0014f
-    }
-
-    private fun sat(x: Float, drive: Float): Float = (tanh((x * drive).toDouble()) / drive).toFloat()
-
-    // ───────────────────────── Diversão ─────────────────────────
-
-    private fun setWater(hz: Double) {
-        wL1.lowPass(rate, hz, 0.54); wL2.lowPass(rate, hz, 1.31)
-        wR1.lowPass(rate, hz, 0.54); wR2.lowPass(rate, hz, 1.31)
-    }
-
-    private fun stageFun(l: FloatArray, r: FloatArray, n: Int, s: FxSettings) {
-        val wt = if (s.funMode == LumeFx.FUN_WATER) 1f else 0f
-        val at = if (s.funMode == LumeFx.FUN_ATMOS) 1f else 0f
-        if (waterMix > 1e-4f || wt > 0f) {
-            // A "água" ondula: o corte sobe e desce entre ~330 e ~510 Hz, uma vez a cada ~4 s.
-            waterPhase += 2 * PI * 0.25 * n / rate
-            if (waterPhase > 2 * PI) waterPhase -= 2 * PI
-            setWater(420.0 + 90.0 * sin(waterPhase))
-            var m = waterMix
-            for (j in 0 until n) {
-                m += (wt - m) * k
-                val fl = wL2.run(wL1.run(l[j])) * 1.7f
-                val fr = wR2.run(wR1.run(r[j])) * 1.7f
-                l[j] += (fl - l[j]) * m
-                r[j] += (fr - r[j]) * m
-            }
-            waterMix = if (m < 1e-4f && wt == 0f) 0f else m
-        }
-        if (atmosMix > 1e-4f || at > 0f) {
-            var m = atmosMix
-            val size = early.size
-            for (j in 0 until n) {
-                m += (at - m) * k
-                val mid = (l[j] + r[j]) * 0.5f
-                val side = (l[j] - r[j]) * 0.5f
-                val deep = shelf.run(mid) * 0.8f
-                early[earlyPos] = mid
-                var eL = 0f
-                var eR = 0f
-                for (t in taps.indices) {
-                    var idx = earlyPos - taps[t]
-                    if (idx < 0) idx += size
-                    val v = early[idx] * (0.2f - 0.025f * t)
-                    if (t % 2 == 0) { eL += v; eR -= v * 0.35f } else { eR += v; eL -= v * 0.35f }
-                }
-                earlyPos++
-                if (earlyPos >= size) earlyPos = 0
-                val al = deep + side * 1.7f + eL
-                val ar = deep - side * 1.7f + eR
-                l[j] += (al - l[j]) * m
-                r[j] += (ar - r[j]) * m
-            }
-            atmosMix = if (m < 1e-4f && at == 0f) 0f else m
-        }
+        wideMix = if (m < 1e-4f && target <= 0.001f) 0f else m
     }
 
     // ───────────────────────── Surround 8D ─────────────────────────
 
-    private fun stageSurround(l: FloatArray, r: FloatArray, n: Int, s: FxSettings) {
-        val target = if (s.surround) 1f else 0f
-        if (surroundMix < 1e-4f && target == 0f) { surroundMix = 0f; return }
+    private fun stageSpin(l: FloatArray, r: FloatArray, n: Int, s: FxSettings) {
+        val target = if (s.spin) 1f else 0f
+        if (spinMix < 1e-4f && target == 0f) { spinMix = 0f; return }
         // 0 → uma volta a cada ~50 s; 0,35 → ~15 s (o clássico); 1 → ~2,5 s.
-        val sp = s.surroundSpeed.coerceIn(0f, 1f)
+        val sp = s.spinSpeed.coerceIn(0f, 1f)
         spin.retune(rate, 0.02 + 0.38 * sp * sp)
-        val depth = s.surroundDepth.coerceIn(0f, 1f)
+        val depth = s.spinDepth.coerceIn(0f, 1f)
         val size = itd.size
         val maxDelay = 0.00065f * rate
-        var m = surroundMix
+        var m = spinMix
         for (j in 0 until n) {
             m += (target - m) * k
             val sn = spin.next()
@@ -573,7 +374,7 @@ internal class FxDsp {
             r[j] += (sr * level - r[j]) * m
         }
         spin.normalize()
-        surroundMix = if (m < 1e-4f && target == 0f) 0f else m
+        spinMix = if (m < 1e-4f && target == 0f) 0f else m
     }
 
     // ───────────────────────── Crossfeed ─────────────────────────
@@ -805,6 +606,19 @@ internal class FxDsp {
             z2 = b2 * x - a2 * y
             return y.toFloat()
         }
+        fun run(x: FloatArray, n: Int) {
+            var a = z1
+            var b = z2
+            for (i in 0 until n) {
+                val v = x[i]
+                val y = b0 * v + a
+                a = b1 * v - a1 * y + b
+                b = b2 * v - a2 * y
+                x[i] = y.toFloat()
+            }
+            z1 = a
+            z2 = b
+        }
         fun clear() { z1 = 0.0; z2 = 0.0 }
         fun lowPass(rate: Int, hz: Double, q: Double) {
             val w = 2 * PI * hz / rate; val alpha = sin(w) / (2 * q); val c = cos(w); val a0 = 1 + alpha
@@ -819,16 +633,6 @@ internal class FxDsp {
             val a0 = 1 + alpha / a
             b0 = (1 + alpha * a) / a0; b1 = -2 * c / a0; b2 = (1 - alpha * a) / a0
             a1 = -2 * c / a0; a2 = (1 - alpha / a) / a0
-        }
-        fun lowShelf(rate: Int, hz: Double, db: Double) {
-            val a = 10.0.pow(db / 40); val w = 2 * PI * hz / rate; val c = cos(w); val s = sin(w)
-            val alpha = s / 2 * sqrt(2.0); val sa = 2 * sqrt(a) * alpha
-            val a0 = (a + 1) + (a - 1) * c + sa
-            b0 = a * ((a + 1) - (a - 1) * c + sa) / a0
-            b1 = 2 * a * ((a - 1) - (a + 1) * c) / a0
-            b2 = a * ((a + 1) - (a - 1) * c - sa) / a0
-            a1 = -2 * ((a - 1) + (a + 1) * c) / a0
-            a2 = ((a + 1) + (a - 1) * c - sa) / a0
         }
     }
 

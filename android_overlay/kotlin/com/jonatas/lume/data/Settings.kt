@@ -6,8 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlin.math.ln
-import kotlin.math.roundToInt
 
 /**
  * As abas da barra. O Início não pode ser desligado. Álbuns e Artistas saíram da barra: agora
@@ -39,40 +37,36 @@ data class TabsConfig(
     }
 }
 
-/** Ajustes Lume Labs. As 10 bandas de referência são convertidas para as bandas do aparelho. */
+/** Os ajustes do Labs. */
 data class LabsConfig(
     val eqEnabled: Boolean = true,
-    val preset: String = "Plano",
-    val gains: List<Float> = EqPresets.flat,
+    /** Travado: as barras, os presets e o reforço de graves não respondem ao toque. */
+    val eqLocked: Boolean = false,
+    val preset: String = EqPresets.FLAT,
+    /** A curva do equalizador, em dB nas 32 frequências de [EqCurve.hz]. É uma só, em qualquer jeito de ver. */
+    val curve: List<Float> = EqCurve.flat,
     val bass: Int = 0,
     val skipSilence: Boolean = false,
-    /** Slowed: velocidade e tom juntos, em % (ex.: 85 = 0,85×). */
-    val slowed: Boolean = false,
-    val slowSpeed: Int = 85,
+    /** Velocidade em % (85 = 0,85×). O tom muda junto, a não ser com [keepPitch]. */
+    val speed: Int = 100,
+    val keepPitch: Boolean = false,
     /** Reverb, 0 a 100. */
     val reverb: Int = 0,
-    /** Surround 8D: o som gira em volta da cabeça. */
-    val surround: Boolean = false,
-    /** Modo diversão: 0 nenhum, 1 nightcore, 2 festa ao lado, 3 imersivo. */
-    val funMode: Int = 0,
-    /** Modo Pro: equalizador de 32 bandas (dB, de -12 a +12). */
-    val proEq: Boolean = false,
-    val proGains: List<Float> = List(32) { 0f },
-    /** Equalização salva que está no Modo Pro agora ("" = curva solta, sem nome). */
-    val proPreset: String = "",
+    /** Surround, 0 a 100: abre o som para os lados. */
+    val wide: Int = 0,
+    /** Surround giratório 8D: o som gira em volta da cabeça. */
+    val spin: Boolean = false,
     /** Reverb: sala (0 quarto … 100 catedral), abafamento (0 … 100) e pré-delay em ms. */
     val reverbSize: Int = 60,
     val reverbDamp: Int = 40,
     val reverbPreDelay: Int = 20,
-    /** Surround 8D: velocidade do giro e intensidade, 0 a 100. */
-    val surroundSpeed: Int = 35,
-    val surroundDepth: Int = 100,
+    /** 8D: velocidade do giro e intensidade, 0 a 100. */
+    val spinSpeed: Int = 35,
+    val spinDepth: Int = 100,
     /** Crossfeed para fone: 0 desligado, 1 suave, 2 médio, 3 forte. */
     val crossfeed: Int = 0,
     /** Volume noturno: 0 desligado, 1 leve, 2 forte. */
     val night: Int = 0,
-    /** Retrô: 0 desligado, 1 vinil, 2 fita, 3 rádio AM. */
-    val vintage: Int = 0,
     /** Largura estéreo em %: 0 mono, 100 normal, 200 bem aberto. */
     val width: Int = 100,
     /** Karaokê: tira a voz do centro. */
@@ -90,59 +84,13 @@ data class LabsConfig(
     /** Tom: grave e agudo em dB, de -12 a +12. */
     val toneBass: Int = 0,
     val toneTreble: Int = 0,
-    /** Perfil de fone (AutoEq): o meu fone e o fone a imitar ("" = som neutro), chaves "nome|tipo", e a intensidade. */
+    /** Perfil do fone (AutoEq): o meu fone e o fone a imitar ("" = som neutro), chaves "nome|tipo", e a intensidade. */
     val hpMine: String = "",
     val hpTarget: String = "",
     val hpAmount: Int = 100,
-    /** Neutro usado na última vez que a curva do fone foi calculada: "jm1" (atual) ou "harman" (antigo). */
-    val hpNeutral: String = HP_NEUTRAL_JM1,
-) {
-    companion object {
-        const val HP_NEUTRAL_JM1 = "jm1"
-    }
-
-    /** Ganho em dB numa frequência qualquer, interpolado em escala logarítmica. */
-    fun gainAt(hz: Float): Float {
-        val refs = EqPresets.frequencies
-        if (hz <= refs.first()) return gains.first()
-        if (hz >= refs.last()) return gains.last()
-        for (i in 0 until refs.size - 1) {
-            val a = refs[i]
-            val b = refs[i + 1]
-            if (hz in a..b) {
-                val t = ((ln(hz) - ln(a)) / (ln(b) - ln(a)))
-                return gains[i] + (gains[i + 1] - gains[i]) * t
-            }
-        }
-        return 0f
-    }
-}
-
-object EqPresets {
-    val frequencies = listOf(31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
-    val labels = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
-    val flat = List(10) { 0f }
-    const val CUSTOM = "Personalizado"
-    val all: Map<String, List<Float>> = linkedMapOf(
-        "Plano" to flat,
-        "Quente" to listOf(3f, 3f, 2f, 1f, 0f, -1f, -1f, 0f, 1f, 1f),
-        "Mais graves" to listOf(6f, 5f, 4f, 2f, 0f, 0f, 0f, 0f, 0f, 0f),
-        "Mais médios" to listOf(-2f, -1f, 0f, 2f, 4f, 4f, 4f, 2f, 0f, -1f),
-        "Mais agudos" to listOf(0f, 0f, 0f, 0f, 0f, 1f, 2f, 3f, 4f, 5f),
-        "Vocal" to listOf(-2f, -1f, 0f, 2f, 4f, 4f, 3f, 1f, 0f, -1f),
-        // Formas clássicas de equalizador, vistas de lado: V (graves e agudos em cima, médios embaixo),
-        // U (a mesma ideia, mais larga e suave), M (dois picos, nos médios-graves e médios-agudos) e W.
-        "V" to listOf(6f, 5f, 3f, 0f, -3f, -3f, 0f, 3f, 5f, 6f),
-        "U" to listOf(4f, 4f, 3f, 1f, -1f, -1f, 0f, 2f, 3f, 4f),
-        "M" to listOf(-3f, -1f, 3f, 4f, 1f, -1f, 1f, 4f, 3f, -2f),
-        "W" to listOf(4f, 2f, -2f, -3f, 0f, 3f, 0f, -3f, 2f, 4f),
-        // A curva JM-1 (o neutro do app) vista como EQ: a diferença Harman → JM-1 lida nas 10 bandas.
-        "JM-1" to HeadphoneFit.let { fit ->
-            frequencies.map { hz -> (fit.at(fit.JM1_FROM_HARMAN, hz.toDouble()) * 10f).roundToInt() / 10f }
-        },
-    )
-    const val MAX_DB = 12f
-}
+    /** A correção do fone nas 32 bandas do motor. Soma com o equalizador, sem mexer na curva dele. */
+    val hpGains: List<Float> = EqCurve.flat,
+)
 
 /** Ajustes › Biblioteca e tags › Letras. */
 data class LyricsConfig(
@@ -168,9 +116,9 @@ object LumeSettings {
     private val _labs = MutableStateFlow(LabsConfig())
     val labs: StateFlow<LabsConfig> = _labs
 
-    /** Equalizações salvas pela pessoa (EQ de 10 bandas e Modo Pro). Ficam fora do LabsConfig: salvar uma não mexe no som. */
-    private val _eqLibrary = MutableStateFlow(EqLibrary())
-    val eqLibrary: StateFlow<EqLibrary> = _eqLibrary
+    /** Os presets salvos pela pessoa. Ficam fora do LabsConfig: salvar um não mexe no som. */
+    private val _myEqs = MutableStateFlow(emptyList<SavedEq>())
+    val myEqs: StateFlow<List<SavedEq>> = _myEqs
     private val labsHandler by lazy { Handler(Looper.getMainLooper()) }
     private var labsDirty = false
     private val saveLabs = Runnable { flushLabs() }
@@ -280,30 +228,35 @@ object LumeSettings {
             folderArt = prefs.getBoolean("lib_folder_art", true),
         )
         _lightMode.value = LightMode.fromKey(prefs.getString("perf_light", null))
-        val gains = prefs.getString("eq_gains", null)?.split(',')?.mapNotNull { it.toFloatOrNull() }
-            ?.takeIf { it.size == 10 } ?: EqPresets.flat
+        if (!prefs.contains(LabsUpgrade.DONE)) {
+            prefs.edit().apply {
+                for ((key, value) in LabsUpgrade.from(prefs.all)) when (value) {
+                    is Boolean -> putBoolean(key, value)
+                    is Int -> putInt(key, value)
+                    else -> putString(key, value as String)
+                }
+            }.apply()
+        }
+        fun bands(key: String) = prefs.getString(key, null)?.split(',')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == EqCurve.SIZE } ?: EqCurve.flat
         _labs.value = LabsConfig(
-            eqEnabled = prefs.getBoolean("eq_enabled", true),
-            preset = prefs.getString("eq_preset", "Plano") ?: "Plano",
-            gains = gains,
+            eqEnabled = prefs.getBoolean("eq_on", true),
+            eqLocked = prefs.getBoolean("eq_locked", false),
+            preset = prefs.getString("eq_name", null) ?: EqPresets.FLAT,
+            curve = bands(LabsUpgrade.DONE),
             bass = prefs.getInt("bass", 0),
             skipSilence = prefs.getBoolean("skip_silence", false),
-            slowed = prefs.getBoolean("fx_slowed", false),
-            slowSpeed = prefs.getInt("fx_slow_speed", 85),
+            speed = prefs.getInt("fx_speed", 100),
+            keepPitch = prefs.getBoolean("fx_keep_pitch", false),
             reverb = prefs.getInt("fx_reverb", 0),
-            surround = prefs.getBoolean("fx_surround", false),
-            funMode = prefs.getInt("fx_fun", 0),
-            proEq = prefs.getBoolean("pro_eq", false),
-            proGains = prefs.getString("pro_gains", null)?.split(',')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 32 } ?: List(32) { 0f },
-            proPreset = prefs.getString("pro_preset", "") ?: "",
+            wide = prefs.getInt("fx_wide", 0),
+            spin = prefs.getBoolean("fx_surround", false),
             reverbSize = prefs.getInt("fx_rev_size", 60),
             reverbDamp = prefs.getInt("fx_rev_damp", 40),
             reverbPreDelay = prefs.getInt("fx_rev_pre", 20),
-            surroundSpeed = prefs.getInt("fx_8d_speed", 35),
-            surroundDepth = prefs.getInt("fx_8d_depth", 100),
+            spinSpeed = prefs.getInt("fx_8d_speed", 35),
+            spinDepth = prefs.getInt("fx_8d_depth", 100),
             crossfeed = prefs.getInt("fx_crossfeed", 0),
             night = prefs.getInt("fx_night", 0),
-            vintage = prefs.getInt("fx_vintage", 0),
             width = prefs.getInt("fx_width", 100),
             karaoke = prefs.getBoolean("fx_karaoke", false),
             reverbType = prefs.getInt("fx_rev_type", 0),
@@ -318,9 +271,7 @@ object LumeSettings {
             hpMine = prefs.getString("hp_mine", "") ?: "",
             hpTarget = prefs.getString("hp_target", "") ?: "",
             hpAmount = prefs.getInt("hp_amount", 100),
-            // Perfis feitos antes da JM-1 não têm a chave: continuam como estavam até a pessoa atualizar.
-            hpNeutral = prefs.getString("hp_neutral", null)
-                ?: if (prefs.getString("hp_mine", "").isNullOrBlank()) LabsConfig.HP_NEUTRAL_JM1 else "harman",
+            hpGains = bands("hp_gains"),
         )
         val order = TabsConfig.of(prefs.getString("tabs_order", null)?.split(',').orEmpty())
         val hidden = prefs.getString("tabs_hidden", "")!!.split(',').mapNotNull { LumeTab.fromKey(it) }.toSet() - LumeTab.Inicio
@@ -336,13 +287,10 @@ object LumeSettings {
                 prefs.getBoolean("lyrics_src_online", true) && prefs.getBoolean("network_allowed", !prefs.getBoolean("lyrics_online_asked", false)),
             ),
         )
-        _eqLibrary.value = EqLibrary(
-            simple = EqLibrary.decode(prefs.getString("eq_saved", null), 10),
-            pro = EqLibrary.decode(prefs.getString("pro_saved", null), 32),
-        )
+        _myEqs.value = SavedEq.decode(prefs.getString("eq_mine", null))
         // Audio Lab › "Ao abrir o app: sempre Plano". Só na memória: o último preset continua salvo.
         if (_playback.value.labsStartFlat) {
-            _labs.value = _labs.value.copy(preset = "Plano", gains = EqPresets.flat, bass = 0)
+            _labs.value = _labs.value.copy(preset = EqPresets.FLAT, curve = EqCurve.flat, bass = 0)
         }
         ready = true
     }
@@ -453,27 +401,24 @@ object LumeSettings {
         labsDirty = false
         val next = _labs.value
         prefs.edit()
-            .putBoolean("eq_enabled", next.eqEnabled)
-            .putString("eq_preset", next.preset)
-            .putString("eq_gains", next.gains.joinToString(","))
+            .putBoolean("eq_on", next.eqEnabled)
+            .putBoolean("eq_locked", next.eqLocked)
+            .putString("eq_name", next.preset)
+            .putString(LabsUpgrade.DONE, next.curve.joinToString(","))
             .putInt("bass", next.bass)
             .putBoolean("skip_silence", next.skipSilence)
-            .putBoolean("fx_slowed", next.slowed)
-            .putInt("fx_slow_speed", next.slowSpeed)
+            .putInt("fx_speed", next.speed)
+            .putBoolean("fx_keep_pitch", next.keepPitch)
             .putInt("fx_reverb", next.reverb)
-            .putBoolean("fx_surround", next.surround)
-            .putInt("fx_fun", next.funMode)
-            .putBoolean("pro_eq", next.proEq)
-            .putString("pro_gains", next.proGains.joinToString(","))
-            .putString("pro_preset", next.proPreset)
+            .putInt("fx_wide", next.wide)
+            .putBoolean("fx_surround", next.spin)
             .putInt("fx_rev_size", next.reverbSize)
             .putInt("fx_rev_damp", next.reverbDamp)
             .putInt("fx_rev_pre", next.reverbPreDelay)
-            .putInt("fx_8d_speed", next.surroundSpeed)
-            .putInt("fx_8d_depth", next.surroundDepth)
+            .putInt("fx_8d_speed", next.spinSpeed)
+            .putInt("fx_8d_depth", next.spinDepth)
             .putInt("fx_crossfeed", next.crossfeed)
             .putInt("fx_night", next.night)
-            .putInt("fx_vintage", next.vintage)
             .putInt("fx_width", next.width)
             .putBoolean("fx_karaoke", next.karaoke)
             .putInt("fx_rev_type", next.reverbType)
@@ -488,20 +433,15 @@ object LumeSettings {
             .putString("hp_mine", next.hpMine)
             .putString("hp_target", next.hpTarget)
             .putInt("hp_amount", next.hpAmount)
-            .putString("hp_neutral", next.hpNeutral)
+            .putString("hp_gains", next.hpGains.joinToString(","))
             .apply()
     }
 
     @Synchronized
-    fun updateEqLibrary(block: (EqLibrary) -> EqLibrary) {
-        val next = block(_eqLibrary.value)
-        if (next == _eqLibrary.value) return
-        _eqLibrary.value = next
-        if (!ready) return
-        prefs.edit()
-            .putString("eq_saved", EqLibrary.encode(next.simple))
-            .putString("pro_saved", EqLibrary.encode(next.pro))
-            .apply()
+    fun setMyEqs(items: List<SavedEq>) {
+        if (items == _myEqs.value) return
+        _myEqs.value = items
+        if (ready) prefs.edit().putString("eq_mine", SavedEq.encode(items)).apply()
     }
 
     fun updateTabs(block: (TabsConfig) -> TabsConfig) {

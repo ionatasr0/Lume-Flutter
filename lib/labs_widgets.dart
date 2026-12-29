@@ -2,8 +2,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
-import 'icons.dart';
 import 'labs.dart';
+import 'motion.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -46,65 +46,6 @@ class _PickState<T> extends State<Pick<T>> {
 
   @override
   Widget build(BuildContext context) => widget.builder(context, _value);
-}
-
-/// Cartão do Labs: título e explicação à esquerda, a chave (se houver) à direita.
-class LabCard extends StatelessWidget {
-  const LabCard(this.title, this.subtitle, this.children, {super.key, this.trailing});
-
-  final String title;
-  final Widget? subtitle;
-  final List<Widget> children;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: c.surface, borderRadius: Corner.card, border: c.light ? Border.all(color: c.line) : null),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            spacing: 12,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 2,
-                  children: [Text(title, style: c.cardTitle), if (subtitle != null) DefaultTextStyle(style: c.tiny, child: subtitle!)],
-                ),
-              ),
-              ?trailing,
-            ],
-          ),
-          const SizedBox(height: 6),
-          ...children,
-        ],
-      ),
-    );
-  }
-}
-
-class Hint extends StatelessWidget {
-  const Hint(this.text, {super.key});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(top: 6), child: Text(text, style: context.c.tiny));
-}
-
-class LabLine extends StatelessWidget {
-  const LabLine({super.key, this.top = 6});
-
-  final double top;
-
-  @override
-  Widget build(BuildContext context) => Container(height: 1, margin: EdgeInsets.only(top: top), color: context.c.line);
 }
 
 /// Pílulas que descem de linha quando não cabem.
@@ -150,84 +91,66 @@ class LabChip extends StatelessWidget {
   }
 }
 
-/// Escolha entre valores de um ajuste.
-class FxChips extends StatelessWidget {
-  const FxChips(this.id, this.options, {super.key, this.top = 10, this.bottom = 0, this.onPick});
+/// Botões do mesmo tamanho lado a lado, um ligado por vez.
+class Choices extends StatelessWidget {
+  const Choices(this.title, this.names, this.now, this.onPick, {super.key});
 
-  final String id;
-  final List<(int, String)> options;
-  final double top;
-  final double bottom;
+  /// Só para o leitor de tela: "Reverb: Baixo".
+  final String title;
+  final List<String> names;
+  final int now;
 
-  /// Sem ele, só guarda o valor.
+  /// Nulo: apagados, sem responder ao toque.
   final ValueChanged<int>? onPick;
 
   @override
-  Widget build(BuildContext context) => Pick(
-        (l) => l.n(id),
-        (context, now) => Chips(
-          [for (final (value, name) in options) LabChip(name, () => onPick == null ? LabsLink.change({id: value}) : onPick!(value), on: now == value)],
-          top: top,
-          bottom: bottom,
-        ),
-      );
-}
-
-/// Opções de uma por vez com explicação; tocar de novo desliga.
-class FxOptions extends StatelessWidget {
-  const FxOptions(this.id, this.options, this.onPick, {super.key});
-
-  final String id;
-  final List<(int, String, String)> options;
-  final ValueChanged<int> onPick;
-
-  @override
-  Widget build(BuildContext context) => Pick((l) => l.n(id), (context, now) {
-        final c = context.c;
-        return Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Column(
-            spacing: 8,
-            children: [
-              for (final (value, name, about) in options)
-                Semantics(
-                  toggled: now == value,
-                  child: Tap(
-                    onTap: () => onPick(value),
-                    color: now == value ? c.accent : c.surface2,
-                    press: 0.98,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      child: Row(
-                        spacing: 10,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              spacing: 2,
-                              children: [
-                                Text(name, style: c.body.copyWith(color: now == value ? c.accentInk : c.text)),
-                                Text(about, style: c.tiny.copyWith(color: now == value ? c.accentInk.withValues(alpha: 0.75) : c.muted)),
-                              ],
-                            ),
-                          ),
-                          if (now == value) Drawn(Glyphs.check, size: 18, color: c.accentInk),
-                        ],
-                      ),
-                    ),
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Dim(
+      onPick == null,
+      child: Row(
+        spacing: 6,
+        children: [
+          for (final (i, name) in names.indexed)
+            Expanded(
+              child: Semantics(
+                selected: i == now,
+                child: Tap(
+                  onTap: onPick == null ? null : () => onPick!(i),
+                  label: '$title: $name',
+                  color: i == now ? c.accent : c.surface3,
+                  press: 0.95,
+                  child: Container(
+                    height: 44,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(name, style: c.button.weight(600).copyWith(fontSize: 13, color: i == now ? c.accentInk : c.text))),
                   ),
                 ),
-            ],
-          ),
-        );
-      });
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Apagado enquanto não responde ao toque.
+class Dim extends StatelessWidget {
+  const Dim(this.off, {super.key, required this.child});
+
+  final bool off;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(ignoring: off, child: AnimatedOpacity(opacity: off ? 0.45 : 1, duration: const Duration(milliseconds: 160), child: child));
 }
 
 class LabSwitch extends StatelessWidget {
   const LabSwitch(this.on, this.onChange, {super.key, this.label});
 
   final bool on;
-  final ValueChanged<bool> onChange;
+  final ValueChanged<bool>? onChange;
   final String? label;
 
   @override
@@ -246,42 +169,6 @@ class LabSwitch extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Título, explicação e a chave de um ajuste. A linha inteira responde ao toque.
-class FxSwitch extends StatelessWidget {
-  const FxSwitch(this.id, this.title, this.about, {super.key, this.onChange, this.space = 12});
-
-  final String id;
-  final String title;
-  final String Function(Labs labs) about;
-  final ValueChanged<bool>? onChange;
-  final double space;
-
-  @override
-  Widget build(BuildContext context) => Pick((l) => (l.on(id), about(l)), (context, now) {
-        final c = context.c;
-        final (on, about) = now;
-        void change(bool v) => onChange == null ? LabsLink.change({id: v}) : onChange!(v);
-        return MergeSemantics(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => change(!on),
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: space),
-              child: Row(
-                spacing: 12,
-                children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [Text(title, style: c.body), Text(about, style: c.tiny)]),
-                  ),
-                  LabSwitch(on, change),
-                ],
-              ),
-            ),
-          ),
-        );
-      });
 }
 
 /// Controle deslizante com o valor na linha do título.
@@ -345,77 +232,28 @@ class _EdgeTrack extends RoundedRectSliderTrackShape {
       Rect.fromLTWH(offset.dx + 10, offset.dy + (parentBox.size.height - 4) / 2, parentBox.size.width - 20, 4);
 }
 
-/// Um ajuste de número: de [min] a [max], com o texto do valor.
-class FxSlider extends StatelessWidget {
-  const FxSlider(this.id, this.title, this.shown, {super.key, this.min = 0, this.max = 100, this.hint, this.fix});
-
-  final String id;
-  final String title;
-  final String Function(int value) shown;
-  final int min;
-  final int max;
-  final String? hint;
-
-  /// Última palavra sobre o valor (grudar no meio, piso).
-  final int Function(int value)? fix;
-
-  /// "Desligado" no zero; senão, a porcentagem.
-  static String percent(int v) => v == 0 ? 'Desligado' : '$v%';
-
-  @override
-  Widget build(BuildContext context) => Pick(
-        (l) => l.n(id),
-        (context, now) => LabSlider(title, shown(now), (now - min) / (max - min), (v) {
-          final next = min + (v * (max - min)).round();
-          LabsLink.change({id: fix?.call(next) ?? next});
-        }, hint: hint),
-      );
-}
-
-/// Como uma banda é desenhada.
-enum BandLook {
-  /// As 10 do equalizador simples.
-  simple(28, 9),
-
-  /// As 32 no cartão, rolando de lado.
-  small(36, 14),
-
-  /// As 32 em tela cheia, com um cabo grande para o dedo.
-  tall(56, 25);
-
-  const BandLook(this.width, this.edge);
-  final double width;
-
-  /// Meio cabo: o que sobra nas pontas para ele não sair do desenho.
-  final double edge;
-}
-
-/// Uma banda de −12 a +12 dB. Arraste para cima ou para baixo; toque duplo zera.
+/// Uma barra de −12 a +12 dB. Arraste para cima ou para baixo; toque duplo zera.
 class Band extends StatefulWidget {
-  const Band({super.key, required this.name, required this.gain, required this.onChange, required this.look, this.enabled = true, this.chosen = false, this.onTouch});
+  const Band({super.key, required this.name, required this.gain, required this.onChange, required this.onTouch, this.enabled = true, this.chosen = false});
 
   final String name;
   final double gain;
   final ValueChanged<double> onChange;
-  final BandLook look;
+
+  /// Um toque só escolhe a barra, sem mudar o valor.
+  final VoidCallback onTouch;
   final bool enabled;
   final bool chosen;
-
-  /// Se vier, um toque só escolhe a banda, sem mudar o valor.
-  final VoidCallback? onTouch;
 
   @override
   State<Band> createState() => _BandState();
 }
 
 class _BandState extends State<Band> {
+  static const _edge = 11.0;
   bool _held = false;
 
-  double _at(double y) {
-    final edge = widget.look.edge;
-    final part = ((y - edge) / (context.size!.height - 2 * edge)).clamp(0.0, 1.0);
-    return ((12 - part * 24) * 2).round() / 2;
-  }
+  double _at(double y) => (12 - ((y - _edge) / (context.size!.height - 2 * _edge)).clamp(0.0, 1.0) * 24).roundToDouble();
 
   void _hold(bool on) => setState(() => _held = on);
 
@@ -423,33 +261,35 @@ class _BandState extends State<Band> {
   Widget build(BuildContext context) {
     final c = context.c;
     final w = widget;
+    final up = min(w.gain.roundToDouble() + 1, 12.0);
+    final down = max(w.gain.roundToDouble() - 1, -12.0);
     return Semantics(
       container: true,
       slider: true,
-      label: '${w.name} hertz',
+      label: w.name,
       value: '${decibels(w.gain)} decibéis',
-      increasedValue: '${decibels(min(w.gain + 0.5, 12))} decibéis',
-      decreasedValue: '${decibels(max(w.gain - 0.5, -12))} decibéis',
-      onIncrease: () => w.onChange(min(w.gain + 0.5, 12)),
-      onDecrease: () => w.onChange(max(w.gain - 0.5, -12)),
+      increasedValue: '${decibels(up)} decibéis',
+      decreasedValue: '${decibels(down)} decibéis',
+      onIncrease: () => w.onChange(up),
+      onDecrease: () => w.onChange(down),
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onDoubleTap: () => w.onChange(0),
-        onTapUp: (d) => w.onTouch == null ? w.onChange(_at(d.localPosition.dy)) : w.onTouch!(),
+        onTapDown: (_) => w.onTouch(),
         onVerticalDragStart: (_) {
           _hold(true);
-          w.onTouch?.call();
+          w.onTouch();
         },
         onVerticalDragUpdate: (d) => w.onChange(_at(d.localPosition.dy)),
         onVerticalDragEnd: (_) => _hold(false),
         onVerticalDragCancel: () => _held ? _hold(false) : null,
-        // Trocar de estilo leva os cabos até a curva nova; sob o dedo, sem atraso nenhum.
+        // Trocar de preset leva as bolinhas até a curva nova; sob o dedo, sem atraso nenhum.
         child: TweenAnimationBuilder(
           tween: Tween<double>(end: w.gain),
-          duration: _held ? Duration.zero : const Duration(milliseconds: 260),
+          duration: _held ? Duration.zero : Motion.time(260),
           curve: Curves.fastOutSlowIn,
-          builder: (context, gain, _) => CustomPaint(size: Size(w.look.width, double.infinity), painter: _BandPainter(gain, w.look, c, enabled: w.enabled, chosen: w.chosen)),
+          builder: (context, gain, _) => CustomPaint(size: Size.infinite, painter: _BandPainter(gain, c, enabled: w.enabled, chosen: w.chosen)),
         ),
       ),
     );
@@ -457,151 +297,80 @@ class _BandState extends State<Band> {
 }
 
 class _BandPainter extends CustomPainter {
-  _BandPainter(this.gain, this.look, this.c, {required this.enabled, required this.chosen});
+  _BandPainter(this.gain, this.c, {required this.enabled, required this.chosen});
 
   final double gain;
-  final BandLook look;
   final Palette c;
   final bool enabled;
   final bool chosen;
 
   @override
   void paint(Canvas canvas, Size size) {
+    const edge = _BandState._edge;
     final x = size.width / 2;
     final mid = size.height / 2;
-    final y = mid - gain / 24 * (size.height - 2 * look.edge);
-    final accent = enabled ? c.accentOnBg : c.faint;
+    final y = mid - gain / 24 * (size.height - 2 * edge);
+    final color = enabled ? c.accentOnBg : c.muted;
     final paint = Paint();
     void rail(double top, double bottom, Color color) =>
         canvas.drawRRect(RRect.fromLTRBR(x - 2, top, x + 2, bottom, const Radius.circular(2)), paint..color = color);
-    if (look != BandLook.simple) canvas.drawRect(Rect.fromLTRB(x - (look == BandLook.tall ? 16 : 8), mid - 0.5, x + (look == BandLook.tall ? 16 : 8), mid + 0.5), paint..color = c.line);
-    rail(look.edge, size.height - look.edge, c.surface3);
-    rail(min(y, mid), max(y, mid), look == BandLook.small && !chosen ? accent.withValues(alpha: accent.a * 0.6) : accent);
-    final at = Offset(x, y);
-    switch (look) {
-      case BandLook.simple:
-        canvas.drawCircle(at, 9, paint..color = enabled ? c.text : c.muted.withValues(alpha: 1));
-      case BandLook.small:
-        if (chosen) canvas.drawCircle(at, 13.6, paint..color = accent.withValues(alpha: 0.25));
-        canvas.drawCircle(at, 8, paint..color = c.text);
-      case BandLook.tall:
-        final knob = RRect.fromRectAndRadius(Rect.fromCenter(center: at, width: 34, height: 48), const Radius.circular(12));
-        canvas.drawRRect(knob, paint..color = c.surface2);
-        canvas.drawRRect(
-          knob.deflate(1),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2
-            ..color = accent,
-        );
-        canvas.drawRect(Rect.fromCenter(center: at, width: 12, height: 2), paint..color = accent);
-    }
+    rail(edge, size.height - edge, c.surface3);
+    rail(min(y, mid), max(y, mid), color);
+    canvas.drawCircle(Offset(x, y), edge, paint..color = enabled && chosen ? c.text : color);
   }
 
   @override
   bool shouldRepaint(_BandPainter old) => old.gain != gain || old.c != c || old.enabled != enabled || old.chosen != chosen;
 }
 
-/// As 10 bandas, com o valor em cima e a frequência embaixo.
-class EqBands extends StatelessWidget {
-  const EqBands({super.key, this.height = 168, this.values = true});
+/// O desenho de uma curva. Com [zone], a parte escolhida (de 0 a 1) fica destacada.
+class CurvePainter extends CustomPainter {
+  CurvePainter(this.gains, this.color, {this.stroke = 3, this.middle, this.zone, this.zoneColor});
 
-  final double height;
-  final bool values;
+  final List<double> gains;
+  final Color color;
+  final double stroke;
+  final Color? middle;
+  final (double, double)? zone;
+  final Color? zoneColor;
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    // Letra grande no Android não pode juntar os números de bandas vizinhas.
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.2,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 14),
-        child: SizedBox(
-          height: height + (values ? 52 : 26),
-          child: LayoutBuilder(
-          // Painel estreito, com o celular deitado: as dez encolhem juntas.
-          builder: (context, box) => FittedBox(
-            fit: BoxFit.scaleDown,
-            child: SizedBox(width: max(box.maxWidth, BandLook.simple.width * 10), height: box.maxHeight, child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (final (i, name) in eqLabels.indexed)
-                SizedBox(
-                  width: BandLook.simple.width,
-                  child: Pick((l) => (l.gains[i], l.eqEnabled && !l.proEq), (context, now) {
-                    final (gain, enabled) = now;
-                    return Column(
-                      children: [
-                        if (values)
-                          SizedBox(
-                            height: 26,
-                            child: OverflowBox(
-                              maxWidth: 40,
-                              child: Text(decibels(gain), maxLines: 1, textAlign: TextAlign.center, style: c.tiny.copyWith(fontSize: 10.2, color: gain != 0 && enabled ? c.accentOnBg : c.muted)),
-                            ),
-                          ),
-                        SizedBox(height: height, child: Band(name: name, gain: gain, onChange: (db) => LabsLink.setBand(i, db), look: BandLook.simple, enabled: enabled)),
-                        Expanded(child: Align(alignment: Alignment.bottomCenter, child: Text(name, maxLines: 1, style: c.tiny.copyWith(fontSize: 10.2)))),
-                      ],
-                    );
-                  }),
-                ),
-            ],
-          )))),
-        ),
-      ),
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint();
+    if (zone case (final from, final to)) {
+      canvas.drawRRect(RRect.fromLTRBR(from * size.width, 0, to * size.width, size.height, const Radius.circular(10)), paint..color = zoneColor!);
+    }
+    final mid = size.height / 2;
+    if (middle != null) {
+      for (var x = 0.0; x < size.width; x += 8) {
+        canvas.drawRect(Rect.fromLTWH(x, mid - 0.5, 3, 1), paint..color = middle!);
+      }
+    }
+    final step = (size.width - 2 * stroke) / 31;
+    Offset at(int i) => Offset(stroke + step * i, mid - gains[i] / 12 * (mid - stroke));
+    final path = Path()..moveTo(at(0).dx, at(0).dy);
+    // Inclinação em cada ponto; zero nos picos, para a linha ficar redonda sem passar dos pontos.
+    double tilt(int i) {
+      if (i == 0 || i == 31) return 0;
+      final before = at(i).dy - at(i - 1).dy, after = at(i + 1).dy - at(i).dy;
+      return before * after <= 0 ? 0 : 2 * before * after / (before + after);
+    }
+
+    for (var i = 1; i < 32; i++) {
+      final a = at(i - 1), b = at(i);
+      path.cubicTo(a.dx + step / 3, a.dy + tilt(i - 1) / 3, b.dx - step / 3, b.dy - tilt(i) / 3, b.dx, b.dy);
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = color,
     );
   }
-}
-
-/// Os estilos do app e as equalizações salvas, numa fileira que rola de lado.
-class EqStyles extends StatelessWidget {
-  const EqStyles({super.key, this.pro = false, this.padding = const EdgeInsets.only(top: 8)});
-
-  final bool pro;
-  final EdgeInsets padding;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-        valueListenable: LabsLink.saved,
-        builder: (context, saved, _) => Pick((l) => pro ? (l.proEq ? l.proPreset : '') : l.preset, (context, now) {
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: padding,
-            child: Row(
-              spacing: 8,
-              children: [
-                for (final p in LabsLink.presets) LabChip(p.name, () => pro ? LabsLink.proStyle(p.name, p.pro) : LabsLink.style(p.name, p.gains), on: now == p.name),
-                for (final e in saved.list(pro: pro)) LabChip(e.name, () => pro ? LabsLink.proStyle(e.name, e.gains) : LabsLink.style(e.name, e.gains), on: now == e.name),
-                if (!pro && now == EqLibrary.custom) const LabChip(EqLibrary.custom, null, on: true),
-              ],
-            ),
-          );
-        }),
-      );
-}
-
-/// Bit perfect, com o motivo quando está ligado e o Android não confirmou.
-class BitPerfectSwitch extends StatelessWidget {
-  const BitPerfectSwitch({super.key, required this.output, this.space = 12});
-
-  final ({String kind, String name, bool bitPerfect}) output;
-  final double space;
-
-  @override
-  Widget build(BuildContext context) => FxSwitch(
-        'bitPerfect',
-        'Bit perfect',
-        (l) => !l.bitPerfect
-            ? 'Com DAC ou fone USB, entrega o som sem EQ, efeitos nem normalização'
-            : output.bitPerfect
-                ? 'Confirmado: o Android entrega o som sem converter. EQ e efeitos ficam de fora'
-                : LabsLink.sdk < 34
-                    ? 'Ligado, mas precisa do Android 14 ou mais novo'
-                    : output.kind == 'usb'
-                        ? 'Ligado, mas o Android não confirmou neste aparelho USB'
-                        : 'Ligado, esperando um DAC ou fone USB',
-        space: space,
-      );
+  bool shouldRepaint(CurvePainter old) => old.gains != gains || old.color != color || old.zone != zone || old.zoneColor != zoneColor || old.middle != middle;
 }

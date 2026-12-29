@@ -170,6 +170,8 @@ abstract final class Glyphs {
   static final chip = Glyph(['M7,7 h10 v10 H7 Z', 'M10,3 v4', 'M14,3 v4', 'M10,17 v4', 'M14,17 v4', 'M3,10 h4', 'M3,14 h4', 'M17,10 h4', 'M17,14 h4'], width: 1.8);
   static final chevronUp = Glyph(['M6,15 l6,-6 l6,6'], width: 2.2);
   static final lock = Glyph(['M6,11 h12 v9 H6 Z', 'M8.5,11 V8 a3.5,3.5 0 0 1 7,0 v3']);
+  static final unlock = Glyph(['M6,11 h12 v9 H6 Z', 'M8.5,11 V7.5 a3.5,3.5 0 0 1 6.8,-1.2']);
+  static final minus = Glyph(['M5,12 h14'], width: 2);
   static final contrast = Glyph(['O12,12,8.5'], fill: ['M12,3.5 A8.5,8.5 0 0 1 12,20.5 Z']);
   static final save = Glyph(['M4,5 h16 v5 H4 Z', 'M5.5,10 v9 h13 V10', 'M10,13.5 h4']);
   static final person = Glyph(['O12,8,4', 'M4,21 c1,-5 15,-5 16,0']);
