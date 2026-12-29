@@ -12,14 +12,14 @@ import 'slide.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// De onde a capa sai (miniplayer) e onde ela pousa (o painel aberto do player).
+/// De onde a capa sai (miniplayer) e onde ela pousa (no player).
 class CoverSpots {
   final mini = GlobalKey();
-  BuildContext? _big, _small;
+  BuildContext? _big;
   final _screen = GlobalKey();
 
-  /// O painel da capa grande; nas letras e no Labs a capa é a pequena do cabeçalho.
-  bool onBig = true;
+  /// A capa está à vista. Com a letra no lugar dela, ela some no caminho em vez de pousar.
+  bool onCover = true;
 
   static RenderBox? _box(BuildContext? context) => switch (context?.findRenderObject()) { final RenderBox b when b.attached && b.hasSize => b, _ => null };
 
@@ -28,18 +28,17 @@ class CoverSpots {
 
   Rect? get _landing {
     final screen = _box(_screen.currentContext);
-    final cover = _box(onBig ? _big : _small);
+    final cover = _box(_big);
     return screen == null || cover == null ? null : cover.localToGlobal(Offset.zero, ancestor: screen) & cover.size;
   }
 }
 
 /// O lugar da capa no player: enquanto ela voa, fica guardado e vazio.
 class Landing extends StatefulWidget {
-  const Landing({super.key, required this.slide, required this.spots, required this.big, required this.child});
+  const Landing({super.key, required this.slide, required this.spots, required this.child});
 
   final Slide slide;
   final CoverSpots spots;
-  final bool big;
   final Widget child;
 
   @override
@@ -50,14 +49,12 @@ class _LandingState extends State<Landing> {
   @override
   void initState() {
     super.initState();
-    // Trocando de painel, o que sai ainda está lá quando o novo entra: vale o último.
-    widget.big ? widget.spots._big = context : widget.spots._small = context;
+    widget.spots._big = context;
   }
 
   @override
   void dispose() {
     if (widget.spots._big == context) widget.spots._big = null;
-    if (widget.spots._small == context) widget.spots._small = null;
     super.dispose();
   }
 
@@ -146,14 +143,14 @@ class Flight extends StatelessWidget {
                           rect: Rect.lerp(from, to, t)!,
                           child: IgnorePointer(
                             child: Opacity(
-                              opacity: slide.covering ? 0 : 1,
+                              opacity: slide.covering ? 0 : spots.onCover ? 1 : 1 - _part(t, 0.4, 0.9),
                               child: ClipRRect(
-                                borderRadius: BorderRadius.circular(lerpDouble(22, spots.onBig ? 0 : 12, spots.onBig ? _part(t, 0.1, 0.8) : t)!),
+                                borderRadius: BorderRadius.circular(lerpDouble(22, 0, _part(t, 0.1, 0.8))!),
                                 child: Stack(
                                   fit: StackFit.expand,
                                   children: [
-                                    Opacity(opacity: spots.onBig ? 1 : 0, child: art),
-                                    Opacity(opacity: spots.onBig ? 1 - _part(t, 0.2, 0.6) : 1, child: thumb),
+                                    art,
+                                    Opacity(opacity: 1 - _part(t, 0.2, 0.6), child: thumb),
                                   ],
                                 ),
                               ),

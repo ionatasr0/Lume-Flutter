@@ -31,7 +31,7 @@ typedef Baked = ({int songId, ui.Image image, Color? tone});
 
 /// As imagens grandes do player, montadas uma vez por música.
 ///
-/// A capa já sai com as bordas dissolvidas e o fundo já sai desfocado: durante as animações a GPU só
+/// A capa já sai com a borda de baixo dissolvida e o fundo já sai desfocado: durante as animações a GPU só
 /// estica imagens prontas, sem máscara nem desfoque refeitos a cada quadro.
 class Artwork {
   static final _covers = _Shelf(3);
@@ -84,7 +84,7 @@ class Artwork {
   }
 
   static Future<Baked> cover(Song song) =>
-      _covers.get((_key(song), shape), () => _bakeCover(song, Library.art(song, 1024), coverSize, const [0, 0.07, 0.7, 1], const [_clear, _full, _full, _clear], sideways: sideways));
+      _covers.get((_key(song), shape), () => _bakeCover(song, Library.art(song, 1024), coverSize, sideways ? const [0, 0.07, 0.7, 1] : const [0, 0.85, 1], sideways ? const [_clear, _full, _full, _clear] : const [_full, _full, _clear], sideways: sideways));
 
   /// Com [file], a foto escolhida no lugar da capa da música.
   static Future<Baked> backdrop(Song song, {String? file}) => _backdrops.get(file ?? _key(song), () => _bakeBackdrop(song, file));

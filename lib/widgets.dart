@@ -523,46 +523,6 @@ class _MarqueePainter extends CustomPainter {
   bool shouldRepaint(_MarqueePainter old) => old.text.text != text.text || old.lap != lap;
 }
 
-/// Título do player: se não cabe, diminui a letra até [min]; só rola se nem assim couber.
-class FitTitle extends StatelessWidget {
-  const FitTitle(this.text, {super.key, required this.style, this.min = 20});
-
-  final String text;
-  final TextStyle style;
-  final double min;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, box) {
-          final painter = TextPainter(textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context), maxLines: 1);
-          double measure(double size) {
-            painter
-              ..text = TextSpan(text: text, style: style.copyWith(fontSize: size, letterSpacing: style.letterSpacing! / style.fontSize! * size))
-              ..layout();
-            return painter.width;
-          }
-
-          final full = style.fontSize!;
-          var size = full;
-          var width = measure(full);
-          final height = painter.height;
-          if (width > box.maxWidth) {
-            size = (full * box.maxWidth / width * 2).floorToDouble() / 2;
-            size = size.clamp(min, full);
-            while ((width = measure(size)) > box.maxWidth && size > min) {
-              size = max(size - 0.5, min);
-            }
-          }
-          painter.dispose();
-          final fitted = style.copyWith(fontSize: size, letterSpacing: style.letterSpacing! / full * size);
-          return ConstrainedBox(
-            constraints: BoxConstraints(minHeight: height),
-            child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: Marquee(text, style: fitted)),
-          );
-        },
-      );
-}
-
 /// Aviso curto embaixo da tela. [lift] sobe ele para não tapar botões.
 void say(BuildContext context, String text, {VoidCallback? undo, double lift = 0}) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()

@@ -27,7 +27,7 @@ enum class ThemeChoice(val key: String, val label: String) {
 
 /** Cores de destaque escolhíveis (Preto e Claro). A primeira é o lilás do orbe do Lume, o padrão. */
 val ACCENT_CHOICES: List<Int> = listOf(
-    0xFFB79CF0, 0xFF6FB3D9, 0xFFF08BB5, 0xFFE8734A, 0xFFF2D04A, 0xFFE05A5A, 0xFFEDEBF5,
+    0xFFB99CF0, 0xFF6FB3D9, 0xFFF08BB5, 0xFFE8734A, 0xFFF2D04A, 0xFFE05A5A, 0xFFEDEBF5,
 ).map { it.toInt() }
 
 /** O verde antigo era o padrão: quem ficou com ele passa para o lilás. */

@@ -45,6 +45,9 @@ class LumePlayer extends ChangeNotifier {
   final starred = ValueNotifier<Set<String>>(const {});
   final output = ValueNotifier<({String kind, String name, bool bitPerfect})>((kind: 'speaker', name: 'Alto-falante', bitPerfect: false));
 
+  /// O volume de mídia do celular, em degraus do Android. [max] zero: volume fixo, sem controle.
+  final volume = ValueNotifier<({int level, int max})>((level: 0, max: 0));
+
   /// Quando o timer para a música; nulo se está desligado.
   final sleepAt = ValueNotifier<DateTime?>(null);
 
@@ -126,6 +129,10 @@ class LumePlayer extends ChangeNotifier {
     }
     if (s['starred'] case final List<Object?> paths) {
       starred.value = paths.cast<String>().toSet();
+      return;
+    }
+    if (s['volume'] case final Map<Object?, Object?> v) {
+      volume.value = (level: v['level']! as int, max: v['max']! as int);
       return;
     }
     if (s['sleepAt'] case final int at) {
@@ -227,6 +234,11 @@ class LumePlayer extends ChangeNotifier {
   Future<void> favorite(Song song) => _send('favorite', {'id': song.id});
   Future<void> star(Folder folder) => _send('star', {'path': folder.path});
   Future<void> sleep(int? minutes) => _send('sleep', {'minutes': minutes});
+  Future<void> setVolume(int level) {
+    volume.value = (level: level, max: volume.value.max);
+    return _send('volume', {'level': level});
+  }
+
   Future<void> toggle() => _send('toggle');
   Future<void> skipToNext() => _send('next');
   Future<void> skipToPrevious() => _send('previous');

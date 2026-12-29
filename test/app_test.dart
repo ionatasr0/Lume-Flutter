@@ -30,7 +30,6 @@ import 'package:lume_mini/shell.dart';
 import 'package:lume_mini/song_drawer.dart';
 import 'package:lume_mini/song_store.dart';
 import 'package:lume_mini/theme.dart';
-import 'package:lume_mini/widgets.dart';
 
 /// Com LUME_TELAS=pasta, cada parada do teste também vira uma imagem, para conferir a aparência.
 final _shots = Platform.environment['LUME_TELAS'];
@@ -453,7 +452,7 @@ void main() {
     expect(find.byType(TextField), findsNothing);
   });
 
-  testWidgets('o player abre pelo miniplayer, troca de painel e fecha arrastando', (tester) async {
+  testWidgets('o player abre pelo miniplayer, troca a capa pela letra e fecha arrastando', (tester) async {
     await open(tester);
     final s = shell(tester);
     await tester.tap(find.bySemanticsLabel(RegExp('Abrir o player')).first);
@@ -464,11 +463,11 @@ void main() {
     expect(s.playerSlide.covering, isTrue);
     await shot(tester, '7-player');
     expect(tester.getCenter(find.bySemanticsLabel('Fechar player')).dy, lessThan(80));
-    await tester.tap(find.text('Letras'));
+    await tester.tap(find.bySemanticsLabel('Letras'));
     await settle(tester);
     await shot(tester, '8-painel');
     expect(find.text('Sem letra para esta música'), findsOneWidget);
-    await tester.tap(find.text('Player'));
+    await tester.tap(find.bySemanticsLabel('Fechar a letra'));
     await settle(tester);
 
     // Um tantinho e volta; depois, longe o bastante para fechar.
@@ -811,7 +810,7 @@ void main() {
   Future<void> openLyrics(WidgetTester tester) async {
     shell(tester).openPlayer();
     await settle(tester);
-    await tester.tap(find.text('Letras'));
+    await tester.tap(find.bySemanticsLabel('Letras'));
     await settle(tester);
   }
 
@@ -995,7 +994,7 @@ void main() {
     expect(find.byType(KaraokeLine), findsWidgets);
     // A letra é a mesma: não foi buscada de novo.
     expect(sent.where((c) => c.method == 'load'), isEmpty);
-    await tester.tap(find.text('Player'));
+    await tester.tap(find.bySemanticsLabel('Fechar a letra'));
     await settle(tester);
     expect(verse(tester).text, 'depois a gente vê');
   });
@@ -1036,23 +1035,70 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('prévia some sem letra, com letra sem tempo e com a sincronia desligada', (tester) async {
+  testWidgets('sem letra, com letra sem tempo ou com a sincronia desligada, o verso some e o nome não pula', (tester) async {
     answer = _answer(null);
     await open(tester);
     shell(tester).openPlayer();
     await settle(tester);
-    expect(tester.getSize(find.byType(LyricsGlimpse)).height, 0);
+    final place = tester.getRect(find.byType(LyricsGlimpse));
+    final title = tester.getTopLeft(find.text('Marés').hitTestable());
+    void same({required bool verse}) {
+      expect(find.descendant(of: find.byType(LyricsGlimpse), matching: find.byType(KaraokeLine)), verse ? findsOneWidget : findsNothing);
+      expect(tester.getRect(find.byType(LyricsGlimpse)), place);
+      expect(tester.getTopLeft(find.text('Marés').hitTestable()), title);
+    }
+
+    same(verse: false);
     answer = _answer({..._lyrics(), 'rows': <Object?>[]});
     LyricsLink.receive({'arrived': 1});
     await settle(tester);
-    expect(tester.getSize(find.byType(LyricsGlimpse)).height, 0);
+    same(verse: false);
     answer = _answer(_lyrics());
     LyricsLink.receive({'arrived': 1});
     await settle(tester);
-    expect(tester.getSize(find.byType(LyricsGlimpse)).height, greaterThan(48));
+    same(verse: true);
     LyricsLink.receive({..._config, 'synced': false});
     await settle(tester);
-    expect(tester.getSize(find.byType(LyricsGlimpse)).height, 0);
+    same(verse: false);
+    LyricsLink.receive(_config);
+    await settle(tester);
+    // Com a letra aberta o verso pequeno sai, e nada muda de altura.
+    await tester.tap(find.bySemanticsLabel('Letras'));
+    await settle(tester);
+    expect(tester.getRect(find.byType(LyricsGlimpse)), place);
+    expect(tester.widget<AnimatedOpacity>(find.descendant(of: find.byType(LyricsGlimpse), matching: find.byType(AnimatedOpacity))).opacity, 0);
+  });
+
+  testWidgets('volume: abre no lugar dos ícones, anda nos degraus do Android e segue o celular', (tester) async {
+    await open(tester);
+    shell(tester).openPlayer();
+    await settle(tester);
+    // Volume fixo: nada de botão que não faz nada.
+    expect(find.bySemanticsLabel('Volume'), findsNothing);
+    player.apply({'volume': {'level': 9, 'max': 15}});
+    await settle(tester);
+    final row = tester.getRect(find.byType(SeekBar));
+    await tester.tap(find.bySemanticsLabel('Volume'));
+    await settle(tester);
+    expect(find.text('60%'), findsOneWidget);
+    expect(find.bySemanticsLabel('Favoritar').hitTestable(), findsNothing);
+    expect(find.bySemanticsLabel('Labs').hitTestable(), findsOneWidget);
+    expect(tester.getRect(find.byType(SeekBar)), row);
+    await shot(tester, '7-player-volume');
+    final bar = tester.getRect(find.bySemanticsLabel('Volume do celular'));
+    sent.clear();
+    await tester.tapAt(bar.centerLeft + const Offset(1, 0));
+    await settle(tester);
+    expect(sent.single.method, 'volume');
+    expect((sent.single.arguments as Map)['level'], 0);
+    expect(find.text('Mudo'), findsOneWidget);
+    // Pelos botões do celular.
+    player.apply({'volume': {'level': 15, 'max': 15}});
+    await settle(tester);
+    expect(find.text('100%'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Fechar o volume'));
+    await settle(tester);
+    expect(find.bySemanticsLabel('Favoritar').hitTestable(), findsOneWidget);
   });
 
   testWidgets('a prévia não pergunta da busca online; o painel Letras, sim', (tester) async {
@@ -1062,7 +1108,7 @@ void main() {
     shell(tester).openPlayer();
     await settle(tester);
     expect(find.text('Letras animadas online?'), findsNothing);
-    await tester.tap(find.text('Letras'));
+    await tester.tap(find.bySemanticsLabel('Letras'));
     await settle(tester);
     expect(find.text('Letras animadas online?'), findsOneWidget);
     await tester.tap(find.text('Não, só as locais'));
@@ -1071,6 +1117,7 @@ void main() {
 
   testWidgets('descanso: entra depois de 8 s sem toque e o primeiro toque só acorda', (tester) async {
     final rest = await openPlaying(tester, lyrics: _lyrics());
+    final spot = tester.getCenter(find.bySemanticsLabel('Pausar').hitTestable());
     // Um toque recomeça a conta.
     await tester.pump(const Duration(seconds: 5));
     await tester.tapAt(const Offset(200, 200));
@@ -1089,7 +1136,6 @@ void main() {
     expect(find.bySemanticsLabel('Pausar').hitTestable(), findsNothing);
     // Onde o botão de pausar estava e vai voltar: nem o primeiro toque nem o segundo do toque duplo valem.
     sent.clear();
-    final spot = Offset(205, tester.view.physicalSize.height / tester.view.devicePixelRatio - 175);
     await tester.tapAt(spot);
     await tester.pump(const Duration(milliseconds: 80));
     expect(rest.on, isFalse);
@@ -1147,7 +1193,7 @@ void main() {
     expect(rest.on, isFalse);
   });
 
-  testWidgets('descanso: não entra com menu, fila, outro painel, dedo na tela ou player fechado', (tester) async {
+  testWidgets('descanso: não entra com menu, fila, letra aberta, dedo na tela ou player fechado', (tester) async {
     final rest = await openPlaying(tester, lyrics: _lyrics());
     const long = Duration(seconds: 12);
     await tester.tap(find.bySemanticsLabel('Mais opções').hitTestable().first);
@@ -1162,11 +1208,11 @@ void main() {
     expect(rest.on, isFalse, reason: 'fila');
     shell(tester).queueSlide.close();
     await settle(tester);
-    await tester.tap(find.text('Labs').hitTestable().last);
+    await tester.tap(find.bySemanticsLabel('Letras'));
     await settle(tester);
     await tester.pump(long);
-    expect(rest.on, isFalse, reason: 'painel');
-    await tester.tap(find.text('Player'));
+    expect(rest.on, isFalse, reason: 'letra');
+    await tester.tap(find.bySemanticsLabel('Fechar a letra'));
     await settle(tester);
     final hand = await tester.startGesture(tester.getCenter(find.byType(SeekBar)));
     await hand.moveBy(const Offset(30, 0));
@@ -1613,14 +1659,12 @@ void main() {
         inside(f);
       }
       final seek = tester.getRect(find.byType(SeekBar));
-      for (final pane in ['Letras', 'Labs']) {
-        await tester.tap(find.bySemanticsLabel(pane).hitTestable().last);
-        await settle(tester);
-        await shot(tester, '231-$name-$pane');
-        // Os controles não saem do lugar.
-        expect(tester.getRect(find.byType(SeekBar)), seek);
-      }
-      await tester.tap(find.bySemanticsLabel('Player').hitTestable().last);
+      await tester.tap(find.bySemanticsLabel('Letras').hitTestable());
+      await settle(tester);
+      await shot(tester, '231-$name-letra');
+      // Os controles não saem do lugar.
+      expect(tester.getRect(find.byType(SeekBar)), seek);
+      await tester.tap(find.bySemanticsLabel('Fechar a letra').hitTestable());
       await settle(tester);
       final rest = shell(tester).rest..enter();
       await settle(tester);
@@ -1655,7 +1699,7 @@ void main() {
     turn(tester, lying: false);
     await settle(tester);
     expect(find.byType(KaraokeLine), findsWidgets);
-    await tester.tap(find.text('Player'));
+    await tester.tap(find.bySemanticsLabel('Fechar a letra'));
     await settle(tester);
     rest.enter();
     await settle(tester);
@@ -1693,12 +1737,12 @@ void main() {
   testWidgets('o nome do fone aparece inteiro, com a marca', (tester) async {
     await open(tester);
     player
-      ..apply({'output': {'kind': 'bluetooth', 'name': 'HUAWEI FreeBuds Lite 10i', 'bitPerfect': false}})
+      ..apply({'output': {'kind': 'bluetooth', 'name': 'HUAWEI FreeBuds Lite 10i de Fulano', 'bitPerfect': false}})
       ..heard.value = (id: 1, file: (codec: 'FLAC', bits: 24, rate: 192000));
     shell(tester).openPlayer();
     await settle(tester);
     await shot(tester, '70-fone');
-    final name = tester.renderObject<RenderParagraph>(find.descendant(of: find.text('HUAWEI FreeBuds Lite 10i'), matching: find.byType(RichText)));
+    final name = tester.renderObject<RenderParagraph>(find.descendant(of: find.text('HUAWEI FreeBuds Lite 10i de Fulano'), matching: find.byType(RichText)));
     expect(name.didExceedMaxLines, isFalse);
     expect(find.text('FLAC 24/192'), findsOneWidget);
     player.apply({'output': {'kind': 'speaker', 'name': '', 'bitPerfect': false}});
@@ -1847,26 +1891,18 @@ void main() {
     expect(find.byType(ProEqScreen), findsNothing);
   });
 
-  testWidgets('Labs no player e em letra grande, tema claro', (tester) async {
+  testWidgets('do player para o Labs, em letra grande e tema claro', (tester) async {
     await open(tester);
     LabsLink.change({'preset': 'V', 'gains': LabsLink.presets.last.gains, 'echo': 20});
     shell(tester).openPlayer();
-    await settle(tester);
-    await tester.tap(find.text('Labs'));
-    await settle(tester);
-    await shot(tester, '81-player-labs');
-    await tester.drag(find.text('Graves reforçados'), const Offset(0, -500));
-    await settle(tester);
-    await shot(tester, '82-player-labs-2');
-    await tester.drag(find.text('Slowed'), const Offset(0, 900));
     await settle(tester);
     Look.now.change(theme: LumeTheme.claro);
     tester.platformDispatcher.textScaleFactorTestValue = 1.6;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await settle(tester);
-    await shot(tester, '84-player-labs-claro');
-    await tester.tap(find.bySemanticsLabel('Abrir o Labs completo'));
+    await tester.tap(find.bySemanticsLabel('Labs').hitTestable());
     await settle(tester);
+    expect(shell(tester).playerSlide.shown, isFalse);
     expect(shell(tester).tab.value, LumeTab.labs);
     expect(find.byType(EqBands), findsOneWidget);
     await shot(tester, '83-labs-claro-grande');
@@ -2256,8 +2292,8 @@ void main() {
     }
     await settle(tester);
     expect(s.playerSlide.covering, isTrue);
-    // Das letras, a capa volta do cabeçalho.
-    await tester.tap(find.text('Letras'));
+    // Das letras, a capa aparece no caminho.
+    await tester.tap(find.bySemanticsLabel('Letras'));
     await settle(tester);
     s.playerSlide.close();
     await tester.pump();
@@ -2323,11 +2359,11 @@ void main() {
     await settle(tester);
     final spots = {
       'capa': const Offset(200, 250),
-      'título': tester.getCenter(find.byType(FitTitle)),
+      'título': tester.getCenter(find.text('Marés').hitTestable()),
       'coração': tester.getCenter(find.bySemanticsLabel('Favoritar').last),
       'tocar': tester.getCenter(find.bySemanticsLabel('Tocar').last),
       'tempo': tester.getCenter(find.bySemanticsLabel('Posição da música')),
-      'painéis': tester.getCenter(find.text('Labs').last),
+      'ícones': tester.getCenter(find.bySemanticsLabel('Letras')),
       'fila': tester.getCenter(find.text('Fila')),
     };
     for (final MapEntry(key: name, value: at) in spots.entries) {
@@ -2343,23 +2379,6 @@ void main() {
       await settle(tester);
       expect(s.playerSlide.shown, isFalse, reason: name);
     }
-  });
-
-  testWidgets('no Labs do player, puxar a lista do começo fecha', (tester) async {
-    await open(tester);
-    final s = shell(tester);
-    s.openPlayer();
-    await settle(tester);
-    await tester.tap(find.text('Labs').last);
-    await settle(tester);
-    final hand = await tester.startGesture(tester.getCenter(find.text('Equalizador').last));
-    for (var i = 0; i < 12; i++) {
-      await hand.moveBy(const Offset(0, 25));
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    await hand.up();
-    await settle(tester);
-    expect(s.playerSlide.shown, isFalse);
   });
 
   testWidgets('deslizar fecha a folha e o menu, mesmo por cima do texto', (tester) async {

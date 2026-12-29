@@ -4,7 +4,6 @@ import 'diary.dart';
 import 'dock.dart';
 import 'icons.dart';
 import 'labs.dart';
-import 'labs_panel.dart';
 import 'labs_widgets.dart';
 import 'phone_card.dart';
 import 'player.dart';
@@ -544,4 +543,17 @@ class _Playback extends StatelessWidget {
           ]),
         ],
       );
+}
+
+/// Um modo por vez; tocar no ligado desliga.
+void toggleVintage(int mode) => LabsLink.change({'vintage': LabsLink.labs.value!.n('vintage') == mode ? 0 : mode});
+
+class BassSlider extends StatelessWidget {
+  const BassSlider(this.title, {super.key, this.hint});
+
+  final String title;
+  final String? hint;
+
+  @override
+  Widget build(BuildContext context) => FxSlider('bass', title, (v) => FxSlider.percent(v ~/ 10), max: 1000, hint: hint);
 }

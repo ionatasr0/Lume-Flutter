@@ -14,22 +14,27 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// A prévia da letra em cima do nome: só o verso de agora, com as palavras acendendo no ritmo.
-/// O lugar é sempre de duas linhas, para nada pular a cada verso; verso de uma linha encosta no nome. No descanso, fica maior. Sem letra com tempo, não ocupa lugar.
+/// O lugar é sempre de duas linhas, com ou sem letra: o nome nunca pula. Verso de uma linha encosta no nome. No descanso, fica maior.
 class LyricsGlimpse extends StatefulWidget {
-  const LyricsGlimpse({super.key, required this.player, required this.song, required this.feed, required this.rest, required this.onOpen});
+  const LyricsGlimpse({super.key, required this.player, required this.song, required this.feed, required this.rest, this.hidden = false, required this.onOpen});
 
   final LumePlayer player;
   final Song song;
   final LyricsFeed feed;
   final Animation<double> rest;
+
+  /// Com a letra inteira aberta, o lugar continua e o verso some.
+  final bool hidden;
   final VoidCallback onOpen;
+
+  /// A altura do lugar, fora do descanso.
+  static double room(TextScaler scaler) => 2 * _Lines.line(scaler, _Lines.normal);
 
   @override
   State<LyricsGlimpse> createState() => _LyricsGlimpseState();
 }
 
-class _LyricsGlimpseState extends State<LyricsGlimpse> with TickerProviderStateMixin {
-  late final _room = AnimationController(vsync: this, duration: const Duration(milliseconds: 320));
+class _LyricsGlimpseState extends State<LyricsGlimpse> with SingleTickerProviderStateMixin {
   Lyrics? _lyrics;
   bool _visible = false;
   bool _watching = false;
@@ -56,7 +61,7 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with TickerProviderStateM
   /// As palavras do verso de agora; nulo se a letra não tem o tempo delas ou se a pessoa preferiu por linha.
   List<LyricUnit>? get _words {
     final lyrics = _lyrics;
-    if (lyrics == null || _at < 0 || !lyrics.wordTiming || !LyricsLink.config.value.word) return null;
+    if (widget.hidden || lyrics == null || _at < 0 || !lyrics.wordTiming || !LyricsLink.config.value.word) return null;
     final row = lyrics.rows[_at];
     return row.words.isEmpty || !_sung(row) ? null : row.words;
   }
@@ -66,8 +71,6 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with TickerProviderStateM
     super.initState();
     widget.feed.addListener(_changed);
     _read();
-    // Voltando de Letras a letra já está aqui: o lugar dela também.
-    if (_lyrics != null) _room.value = 1;
   }
 
   @override
@@ -87,7 +90,6 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with TickerProviderStateM
   void dispose() {
     widget.feed.removeListener(_changed);
     if (_watching) widget.player.unwatch();
-    _room.dispose();
     _frames.dispose();
     _clock.dispose();
     super.dispose();
@@ -102,18 +104,12 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with TickerProviderStateM
     final next = lyrics != null && LyricsLink.config.value.synced && lyrics.rows.any(_sung) ? lyrics : null;
     if (next != _lyrics) _at = -1;
     _lyrics = next;
-    // Trocou a música: o lugar só fecha se a nova não tiver letra. Senão o nome subiria e desceria à toa.
-    if (next != null) {
-      _room.forward();
-    } else if (!widget.feed.loadingFor(widget.song.id)) {
-      _room.reverse();
-    }
     _watch();
   }
 
   /// Com verso na tela, o relógio se acerta com o motor mais vezes.
   void _watch() {
-    final watch = _visible && _lyrics != null;
+    final watch = _visible && !widget.hidden && _lyrics != null;
     if (watch == _watching) return;
     _watching = watch;
     watch ? widget.player.watch() : widget.player.unwatch();
@@ -166,27 +162,19 @@ class _LyricsGlimpseState extends State<LyricsGlimpse> with TickerProviderStateM
       child: _Lines(key: key, now: now, words: _words, clock: _clock, rest: widget.rest, scaler: scaler, style: c.title.weight(700), accent: c.accent),
     );
     return AnimatedBuilder(
-      animation: Listenable.merge([_room, widget.rest]),
-      child: Tap(
-        onTap: widget.onOpen,
-        label: ['Letra', ?now, 'Abrir a letra completa'].join('. '),
-        child: lines,
+      animation: widget.rest,
+      child: AnimatedOpacity(
+        opacity: widget.hidden ? 0 : 1,
+        duration: const Duration(milliseconds: 200),
+        child: widget.hidden || lyrics == null
+            ? SizedBox(width: double.infinity, child: lines)
+            : Tap(onTap: widget.onOpen, label: ['Letra', ?now, 'Abrir a letra completa'].join('. '), child: lines),
       ),
-      builder: (context, child) {
-        final open = Curves.fastOutSlowIn.transform(_room.value);
-        if (open == 0) return const SizedBox(width: double.infinity);
-        final t = Curves.easeInOutCubic.transform(widget.rest.value);
-        final height = 2 * lerpDouble(_Lines.line(scaler, _Lines.normal), _Lines.line(scaler, _Lines.resting), t)!;
-        final gap = lerpDouble(8, 16, t)!;
-        return ClipRect(
-          clipBehavior: open == 1 ? Clip.none : Clip.hardEdge,
-          child: Align(
-            alignment: Alignment.bottomLeft,
-            heightFactor: open,
-            child: Opacity(opacity: open, child: Padding(padding: EdgeInsets.only(bottom: gap), child: SizedBox(width: double.infinity, height: height, child: child))),
-          ),
-        );
-      },
+      builder: (context, child) => SizedBox(
+        width: double.infinity,
+        height: 2 * lerpDouble(_Lines.line(scaler, _Lines.normal), _Lines.line(scaler, _Lines.resting), Curves.easeInOutCubic.transform(widget.rest.value))!,
+        child: child,
+      ),
     );
   }
 }
@@ -205,9 +193,9 @@ class _Lines extends StatefulWidget {
   final TextStyle style;
   final Color accent;
 
-  static const normal = 19.0;
+  static const normal = 20.0;
   static const resting = 22.0;
-  static const _height = 1.36;
+  static const _height = 1.3;
   static double line(TextScaler scaler, double size) => scaler.scale(size) * _height;
 
   @override

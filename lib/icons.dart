@@ -154,6 +154,7 @@ abstract final class Glyphs {
   static final info = Glyph(['O12,12,9', 'M12,11 v6', 'M12,7.5 v0.5']);
   static final headphones = Glyph(['M4,15 v-3 a8,8 0 0 1 16,0 v3', 'M4,14 h3 v6 H4 Z', 'M17,14 h3 v6 h-3 Z'], width: 1.8);
   static final speaker = Glyph(['M4,9.5 h3.5 l4.5,-4 v13 l-4.5,-4 H4 Z', 'M15.5,9 a4.2,4.2 0 0 1 0,6', 'M18,6.5 a7.8,7.8 0 0 1 0,11'], width: 1.8);
+  static final volume = Glyph(['M4,10 v4 h3.5 L12,18 V6 L7.5,10 Z', 'M15.5,9.5 a4,4 0 0 1 0,5', 'M18,7 a8,8 0 0 1 0,10']);
   static final file = Glyph(['M6,3 h8 l4,4 v14 H6 Z', 'M14,3 v4 h4'], width: 1.8);
   static final plus = Glyph(['M12,5 v14', 'M5,12 h14'], width: 2.2);
   static const _star = 'M12,3.5 l2.6,5.3 l5.9,0.9 l-4.3,4.1 l1,5.8 L12,16.9 l-5.2,2.7 l1,-5.8 l-4.3,-4.1 l5.9,-0.9 Z';

@@ -12,7 +12,7 @@ enum LumeTheme {
 
 /// Cores de destaque que dá para escolher. A primeira é a padrão.
 const accentChoices = [
-  Color(0xFFB79CF0), Color(0xFF6FB3D9), Color(0xFFF08BB5), Color(0xFFE8734A), Color(0xFFF2D04A), Color(0xFFE05A5A), Color(0xFFEDEBF5),
+  Color(0xFFB99CF0), Color(0xFF6FB3D9), Color(0xFFF08BB5), Color(0xFFE8734A), Color(0xFFF2D04A), Color(0xFFE05A5A), Color(0xFFEDEBF5),
 ];
 
 /// As cores e as letras de um tema, copiadas do Theme.kt do Lume.
@@ -32,7 +32,7 @@ class Palette {
     required this.accent,
     required Color lilacOnBg,
   })  : accentInk = accent == accentChoices.first
-            ? const Color(0xFF1B1240)
+            ? const Color(0xFF1C123C)
             : accent.computeLuminance() > 0.35
                 ? const Color(0xFF141414)
                 : Colors.white,
@@ -45,18 +45,18 @@ class Palette {
   factory Palette(LumeTheme theme, Color accent) => switch (theme) {
         LumeTheme.preto => Palette._(
             bg: const Color(0xFF000000),
-            surface: const Color(0xFF0F0F0E),
+            surface: const Color(0xFF121211),
             surface2: const Color(0xFF181816),
             surface3: const Color(0xFF21211E),
-            text: const Color(0xFFF4F3EE),
+            text: const Color(0xFFF5F4EF),
             soft: const Color(0xFFB9B8B0),
-            muted: const Color(0xFF9C9B94),
+            muted: const Color(0xFFA09F98),
             faint: const Color(0xFF6E6D67),
             line: const Color(0x14FFFFFF),
             float: const Color(0xF21C1C1B),
             light: false,
             accent: accent,
-            lilacOnBg: const Color(0xFFB79CF0),
+            lilacOnBg: const Color(0xFFB99CF0),
           ),
         LumeTheme.claro => Palette._(
             bg: const Color(0xFFF6F5F0),
@@ -74,23 +74,6 @@ class Palette {
             lilacOnBg: const Color(0xFF5B3FC4),
           ),
       };
-
-  /// A mesma paleta, para cartões por cima da capa desfocada do player: em vez de cinzas, véus.
-  late final overCover = Palette._(
-    bg: bg,
-    surface: const Color(0x47000000),
-    surface2: const Color(0x1FFFFFFF),
-    surface3: const Color(0x33FFFFFF),
-    text: text,
-    soft: Colors.white,
-    muted: const Color(0xD1FFF0E1),
-    faint: const Color(0x4DFFFFFF),
-    line: const Color(0x24FFFFFF),
-    float: float,
-    light: false,
-    accent: accent,
-    lilacOnBg: accent,
-  );
 
   final Color bg, surface, surface2, surface3, text, soft, muted, faint, line;
 
@@ -135,7 +118,7 @@ abstract final class Corner {
   static const control = BorderRadius.all(Radius.circular(12));
   static const segment = BorderRadius.all(Radius.circular(14));
   static const segmentItem = BorderRadius.all(Radius.circular(10));
-  static const card = BorderRadius.all(Radius.circular(14));
+  static const card = BorderRadius.all(Radius.circular(16));
 }
 
 /// Entrega a paleta para quem está embaixo. O player embrulha a tela dele com a escura.

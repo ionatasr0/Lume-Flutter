@@ -18,7 +18,9 @@ enum SongSort {
 class Look extends ChangeNotifier {
   Look._(Map<String, Object?> saved) {
     theme = LumeTheme.values.firstWhere((t) => t.key == saved['theme'], orElse: () => LumeTheme.preto);
-    accent = saved['accent'] == null ? accentChoices.first : Color(saved['accent']! as int);
+    final color = saved['accent'] as int?;
+    // O lilás guardado até a 0.16 era um tiquinho diferente.
+    accent = color == null || Color(color) == const Color(0xFFB79CF0) ? accentChoices.first : Color(color);
     columns = (saved['cols'] as int? ?? 1).clamp(1, 4);
     sort = SongSort.values.firstWhere((s) => s.key == saved['sort'], orElse: () => SongSort.recentes);
     descending = saved['desc'] as bool? ?? true;

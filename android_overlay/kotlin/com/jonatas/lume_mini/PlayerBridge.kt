@@ -8,6 +8,7 @@ import com.jonatas.lume.data.UserStore
 import com.jonatas.lume.engine.LumeEngine
 import com.jonatas.lume.playback.Guest
 import com.jonatas.lume.playback.LumePlayer
+import com.jonatas.lume.playback.MediaVolume
 import com.jonatas.lume.playback.OutputRoute
 import com.jonatas.lume.playback.Playback
 import io.flutter.plugin.common.BinaryMessenger
@@ -61,7 +62,7 @@ class PlayerBridge(private val context: Context, messenger: BinaryMessenger) :
         LumePlayer.addListener(this)
         send(queue = true)
         watching?.cancel()
-        // O que muda fora da fila: saída de som, favoritas e timer. Cada um vai sozinho, só quando muda.
+        // O que muda fora da fila: saída de som, volume, favoritas e timer. Cada um vai sozinho, só quando muda.
         watching = CoroutineScope(Dispatchers.Main.immediate).launch {
             launch {
                 combine(OutputRoute.route, OutputRoute.bitPerfectActive) { route, exact ->
@@ -76,6 +77,7 @@ class PlayerBridge(private val context: Context, messenger: BinaryMessenger) :
                 UserStore.data.map { it.favoriteFolders }.distinctUntilChanged()
                     .collect { sink.success(mapOf("starred" to it.toList())) }
             }
+            launch { MediaVolume.watch(context).collect { sink.success(mapOf("volume" to mapOf("level" to it.level, "max" to it.max))) } }
             launch { LumeSettings.sleepAt.collect { sink.success(mapOf("sleepAt" to (it ?: 0L))) } }
         }
     }
@@ -161,6 +163,7 @@ class PlayerBridge(private val context: Context, messenger: BinaryMessenger) :
             "favorite" -> UserStore.toggleFavorite(call.argument<Number>("id")!!.toLong())
             "star" -> UserStore.toggleFolder(call.argument<String>("path")!!)
             "sleep" -> LumeSettings.setSleepTimer(call.argument<Int>("minutes"))
+            "volume" -> MediaVolume.set(context, call.argument<Int>("level")!!)
             "repeat" -> Playback.cycleRepeat()
             else -> return result.notImplemented()
         }
